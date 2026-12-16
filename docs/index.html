@@ -3,104 +3,287 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Stage 0 — Check</title>
+  <title>Этап 1 — 3D Поднос</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      min-height: 100vh;
-      background: radial-gradient(circle at top, #1d1a26, #0d0c12 70%);
-      color: #ede6d6;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0c0a0e;
+      color: #f0e6d2;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px 6px;
+      background: linear-gradient(180deg, rgba(12, 10, 14, 0.96), rgba(12, 10, 14, 0.4));
+      z-index: 10;
+    }
+    .stat-pill {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(212, 175, 55, 0.3);
+      border-radius: 12px;
+      padding: 5px 12px;
+    }
+    .stat-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #a3957c;
+    }
+    .stat-val {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 19px;
+      font-weight: 700;
+      color: #f3d27a;
+      min-width: 24px;
+      text-align: center;
+    }
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      background: rgba(255, 255, 255, 0.05);
+      color: #f0e6d2;
+      font-size: 16px;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      cursor: pointer;
     }
-    .card {
+    .icon-btn:active { transform: scale(0.94); }
+
+    #stage-area {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+    }
+    #canvas-wrap {
       width: 100%;
-      max-width: 380px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(212, 175, 55, 0.35);
-      border-radius: 16px;
-      padding: 20px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      height: 100%;
+      touch-action: none;
     }
-    h1 {
-      font-size: 18px;
-      color: #e5c158;
-      margin-bottom: 14px;
-      letter-spacing: 0.5px;
+    #canvas-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
     }
-    .row {
+    #labels-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .die-badge {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(14, 12, 18, 0.84);
+      border: 1px solid rgba(226, 188, 92, 0.55);
+      color: #f7e4b2;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 14px;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+      animation: popIn 0.22s cubic-bezier(0.2, 1.4, 0.4, 1);
       display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 8px 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      font-size: 13px;
+      align-items: center;
+      gap: 4px;
     }
-    .label { color: #9c9589; }
-    .val { text-align: right; word-break: break-word; }
-    .ok { color: #6ee7b7; }
-    .bad { color: #f87171; }
-    button {
-      margin-top: 16px;
-      width: 100%;
-      padding: 12px;
-      border: 1px solid #d4af37;
-      border-radius: 10px;
-      background: linear-gradient(180deg, #2d2418, #1c160f);
-      color: #f3d77c;
-      font-size: 15px;
+    .die-badge.crit {
+      border-color: #ffe37d;
+      background: linear-gradient(180deg, rgba(96, 62, 12, 0.94), rgba(38, 22, 6, 0.94));
+      color: #fff6c9;
+      box-shadow: 0 0 18px rgba(255, 206, 84, 0.65);
+    }
+    .die-badge.fumble {
+      border-color: rgba(235, 90, 90, 0.65);
+      color: #ff9c9c;
+    }
+    .crit-tag {
+      font-family: "Inter", sans-serif;
+      font-size: 9px;
+      letter-spacing: 0.5px;
+      color: #ffe37d;
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: translate(-50%, -20%) scale(0.6); }
+      100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    }
+
+    #swipe-hint {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: rgba(235, 215, 175, 0.72);
+      background: rgba(12, 10, 16, 0.65);
+      padding: 4px 12px;
+      border-radius: 999px;
+      pointer-events: none;
+      transition: opacity 0.4s ease;
+      white-space: nowrap;
+    }
+
+    .controls {
+      padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+      background: linear-gradient(180deg, rgba(16, 13, 20, 0.94), #0c0a0e);
+      border-top: 1px solid rgba(212, 175, 55, 0.22);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 10;
+    }
+    .row-scroll {
+      display: flex;
+      gap: 6px;
+      justify-content: space-between;
+    }
+    .chip-btn {
+      flex: 1;
+      padding: 7px 0;
+      border-radius: 9px;
+      border: 1px solid rgba(212, 175, 55, 0.26);
+      background: rgba(255, 255, 255, 0.04);
+      color: #e9d9b4;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
-    button:active { transform: scale(0.98); }
+    .chip-btn:active {
+      background: rgba(212, 175, 55, 0.22);
+      transform: scale(0.95);
+    }
+    .mat-btn {
+      flex: 1;
+      padding: 6px 4px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.03);
+      color: #b8ae9c;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .mat-btn.active {
+      border-color: #e4bc5a;
+      background: rgba(228, 188, 90, 0.14);
+      color: #fff0c7;
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      flex-shrink: 0;
+    }
+    .action-row {
+      display: flex;
+      gap: 8px;
+    }
+    .roll-btn {
+      flex: 1;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid #dfb452;
+      background: linear-gradient(180deg, #4b3516, #281a0a);
+      color: #ffe9a8;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      box-shadow: 0 4px 16px rgba(214, 160, 56, 0.22);
+      cursor: pointer;
+    }
+    .roll-btn:active { transform: scale(0.98); }
+    .reset-btn {
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: #c5baa4;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .reset-btn:active { transform: scale(0.95); }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h1>ЭТАП 0 — ДИАГНОСТИКА</h1>
-    <div id="info"></div>
-    <button id="hapticBtn">Проверить вибрацию</button>
+  <div class="app">
+    <div class="top-bar">
+      <div class="stat-pill">
+        <span class="stat-label">Сумма</span>
+        <span class="stat-val" id="total-value">—</span>
+      </div>
+      <div class="top-right">
+        <div class="stat-pill">
+          <span class="stat-label">Кости</span>
+          <span class="stat-val" id="dice-count" style="font-size:15px;">0/8</span>
+        </div>
+        <button class="icon-btn" id="mute-btn" title="Звук">🔊</button>
+      </div>
+    </div>
+
+    <div id="stage-area">
+      <div id="canvas-wrap"></div>
+      <div id="labels-layer"></div>
+      <div id="swipe-hint">Свайпни по столу, чтобы бросить кости</div>
+    </div>
+
+    <div class="controls">
+      <div class="row-scroll" id="dice-bar"></div>
+      <div class="row-scroll" id="mat-bar"></div>
+      <div class="action-row">
+        <button class="roll-btn" id="roll-btn">БРОСИТЬ</button>
+        <button class="reset-btn" id="clear-btn">Сброс</button>
+      </div>
+    </div>
   </div>
 
-  <script>
-    const tg = window.Telegram && window.Telegram.WebApp;
-    if (tg) {
-      tg.ready();
-      tg.expand();
-      if (tg.setHeaderColor) tg.setHeaderColor("#0d0c12");
-      if (tg.setBackgroundColor) tg.setBackgroundColor("#0d0c12");
-    }
-
-    const canvas = document.createElement("canvas");
-    const gl2 = canvas.getContext("webgl2");
-    const gl1 = gl2 || canvas.getContext("webgl");
-    let gpu = "не определён";
-    if (gl1) {
-      const dbg = gl1.getExtension("WEBGL_debug_renderer_info");
-      if (dbg) gpu = gl1.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
-    }
-
-    const rows = [
-      ["Telegram SDK", tg ? "OK (" + (tg.platform || "web") + ")" : "Открыто вне TG", !!tg],
-      ["WebGL", gl2 ? "WebGL 2" : (gl1 ? "WebGL 1" : "НЕТ"), !!gl1],
-      ["GPU", gpu, !!gl1],
-      ["Экран / DPR", window.innerWidth + "x" + window.innerHeight + " / " + window.devicePixelRatio, true],
-      ["CloudStorage", tg && tg.CloudStorage ? "Доступен" : "Нет", !!(tg && tg.CloudStorage)]
-    ];
-
-    document.getElementById("info").innerHTML = rows.map(([k, v, ok]) =>
-      `<div class="row"><span class="label">${k}</span><span class="val ${ok ? "ok" : "bad"}">${v}</span></div>`
-    ).join("");
-
-    document.getElementById("hapticBtn").addEventListener("click", () => {
-      if (tg && tg.HapticFeedback) {
-        tg.HapticFeedback.impactOccurred("heavy");
-      }
-    });
-  </script>
+  <script type="module" src="./js/scene.js"></script>
 </body>
 </html>
