@@ -284,6 +284,16 @@
     </div>
   </div>
 
-  <script type="module" src="./js/scene.js"></script>
+    <div id="err-box" style="display:none;position:fixed;inset:12px;top:auto;z-index:999;background:#2a0b10;border:1px solid #ff6b6b;color:#ffd6d6;padding:10px 12px;border-radius:10px;font-size:12px;word-break:break-word;"></div>
+  <script>
+    const showErr = (msg) => {
+      const el = document.getElementById("err-box");
+      if (el) { el.style.display = "block"; el.textContent = "Ошибка: " + msg; }
+    };
+    window.addEventListener("error", (e) => showErr(e.message || e.error));
+    window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
+  </script>
+  <script type="module" src="./js/scene.js?v=2"></script>
+
 </body>
 </html>
