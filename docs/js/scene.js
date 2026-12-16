@@ -1,7 +1,11 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import * as CANNON from "cannon-es";
-import { AudioEngine } from "./audio.js?v=2";
-import { DICE_TYPES, MATERIALS, createDieVisual, readDieValue, setMaxAnisotropy } from "./diceFactory.js?v=2";
+import { AudioEngine } from "./audio.js?v=3";
+import { DICE_TYPES, MATERIALS, createDieVisual, readDieValue, setMaxAnisotropy } from "./diceFactory.js?v=3";
 
 const TRAY_W = 5.4;
 const TRAY_D = 7.4;
@@ -26,7 +30,7 @@ const hintEl = document.getElementById("swipe-hint");
 
 // --- THREE.JS СЦЕНА ---
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0c0a0e);
+scene.background = new THREE.Color(0x09080c);
 
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
 
@@ -34,49 +38,92 @@ const renderer = new THREE.WebGLRenderer({
   antialias: true,
   powerPreference: "high-performance"
 });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+renderer.setPixelRatio(pixelRatio);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.08;
 
 const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), 8);
 setMaxAnisotropy(maxAniso);
 container.appendChild(renderer.domElement);
 
-// Студийная контрастная карта отражений для острых бликов на гранях и металле
-function buildEnvMap() {
+// --- HDR POST-PROCESSING (SELECTIVE BLOOM + MSAA) ---
+let composer = null;
+let bloomPass = null;
+try {
+  const gl = renderer.getContext();
+  const isWebGL2 = renderer.capabilities.isWebGL2;
+  const hasHalfFloat = isWebGL2 && !!(
+    gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float")
+  );
+  const rt = new THREE.WebGLRenderTarget(
+    Math.max(1, container.clientWidth),
+    Math.max(1, container.clientHeight),
+    {
+      type: hasHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      samples: isWebGL2 && hasHalfFloat ? 4 : 0
+    }
+  );
+  composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(pixelRatio);
+  composer.addPass(new RenderPass(scene, camera));
+
+  bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight)),
+    0.46,  // сила свечения
+    0.42,  // радиус
+    1.04   // порог: светятся только HDR-блики, жилы, ядро рубина и искры; цифры не мылятся
+  );
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+} catch (_) {
+  composer = null;
+}
+
+// --- НАСТОЯЩАЯ HDR-КАРТА ОТРАЖЕНИЙ (ИНТЕНСИВНОСТИ > 1.0 ДЛЯ ЖИВЫХ МЕТАЛЛОВ И КАМНЕЙ) ---
+function buildHDREnvMap() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x100d17);
+  envScene.background = new THREE.Color(0x0b0910);
 
-  const addPanel = (w, h, color, pos) => {
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
-    );
+  const addHDRPanel = (w, h, rgb, pos) => {
+    const col = new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2]);
+    const mat = new THREE.MeshBasicMaterial({
+      color: col,
+      toneMapped: false,
+      side: THREE.DoubleSide
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     m.position.set(pos[0], pos[1], pos[2]);
     m.lookAt(0, 0, 0);
     envScene.add(m);
   };
 
-  addPanel(14, 2.2, 0xfff4d8, [6, 10, 6]);
-  addPanel(10, 1.8, 0xffffff, [-5, 11, 4]);
-  addPanel(9, 2.5, 0xffbd66, [8, 5, -4]);
-  addPanel(8, 2.2, 0x7cb4ff, [-8, 7, -6]);
-  addPanel(4, 4, 0xffe49c, [0, 13, -1]);
+  // Мягкий верхний тёплый софтбокс (таверна)
+  addHDRPanel(14, 4.5, [3.6, 2.9, 2.0], [4, 11, 4]);
+  // Узкая ультра-яркая полоса для острых бликов на фасках и металле
+  addHDRPanel(12, 1.1, [9.5, 8.8, 7.6], [-4, 12, 3]);
+  // Тёплый боковой блик от факела
+  addHDRPanel(6, 3.0, [7.5, 4.0, 1.4], [-9, 5, 5]);
+  // Холодный лунный контровой блик (создаёт ювелирный цветовой контраст)
+  addHDRPanel(7, 2.8, [2.4, 4.2, 7.8], [8, 6, -6]);
+  // Точечные «звёзды» для игры граней рубина
+  addHDRPanel(1.3, 1.3, [14.0, 13.0, 11.0], [2, 13, -3]);
+  addHDRPanel(1.1, 1.1, [12.0, 10.0, 8.0], [-5, 10, -4]);
 
-  const envRT = pmrem.fromScene(envScene, 0.024);
+  const envRT = pmrem.fromScene(envScene, 0.016);
   pmrem.dispose();
   return envRT.texture;
 }
-scene.environment = buildEnvMap();
+scene.environment = buildHDREnvMap();
 
 // Свет и тени 2048x2048
-const ambient = new THREE.AmbientLight(0xd9c8b4, 0.42);
+const ambient = new THREE.AmbientLight(0xd9c8b4, 0.34);
 scene.add(ambient);
 
-const keyLight = new THREE.DirectionalLight(0xffe6bd, 2.35);
+const keyLight = new THREE.DirectionalLight(0xffe7c2, 2.45);
 keyLight.position.set(3.6, 12.8, 4.0);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.width = 2048;
@@ -87,19 +134,22 @@ keyLight.shadow.camera.left = -4.2;
 keyLight.shadow.camera.right = 4.2;
 keyLight.shadow.camera.top = 5.2;
 keyLight.shadow.camera.bottom = -5.2;
-keyLight.shadow.bias = -0.0006;
-keyLight.shadow.normalBias = 0.015;
+keyLight.shadow.bias = -0.00055;
+keyLight.shadow.normalBias = 0.014;
 scene.add(keyLight);
 
-const torchLight = new THREE.PointLight(0xff9f45, 7.2, 17, 1.45);
+const torchLight = new THREE.PointLight(0xff9a3d, 7.8, 17, 1.45);
 torchLight.position.set(-2.9, 4.5, 3.3);
 scene.add(torchLight);
 
-const rimLight = new THREE.DirectionalLight(0x88b4ff, 1.0);
+const rimLight = new THREE.DirectionalLight(0x88b4ff, 1.05);
 rimLight.position.set(-5.0, 6.5, -5.0);
 scene.add(rimLight);
 
-// --- ПОДИУМ С МЕТАЛЛИЧЕСКОЙ ЗОЛОТОЙ ИНТАРСИЕЙ НА БАРХАТЕ ---
+// --- ПОДНОС С ЗОЛОТОЙ МЕТАЛЛИЧЕСКОЙ ИНТАРСИЕЙ И ЖИВЫМ РУННЫМ СВЕЧЕНИЕМ ---
+let floorMatRef = null;
+let runePulse = 0;
+
 function createFeltMaps() {
   const w = 512;
   const h = 704;
@@ -119,18 +169,24 @@ function createFeltMaps() {
   rghC.height = h;
   const rctx = rghC.getContext("2d");
 
-  // Матовый глубокий сине-графитовый бархат
-  const bg = ctx.createRadialGradient(w / 2, h / 2, 30, w / 2, h / 2, h * 0.62);
-  bg.addColorStop(0, "#1f2936");
+  const emC = document.createElement("canvas");
+  emC.width = w;
+  emC.height = h;
+  const ectx = emC.getContext("2d");
+
+  const bg = ctx.createRadialGradient(w / 2, h / 2, 24, w / 2, h / 2, h * 0.62);
+  bg.addColorStop(0, "#212c3b");
   bg.addColorStop(0.55, "#131922");
-  bg.addColorStop(1, "#0a0d13");
+  bg.addColorStop(1, "#090c12");
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  mctx.fillStyle = "#080808";
+  mctx.fillStyle = "#060606";
   mctx.fillRect(0, 0, w, h);
-  rctx.fillStyle = "#ebebeb";
+  rctx.fillStyle = "#efefef";
   rctx.fillRect(0, 0, w, h);
+  ectx.fillStyle = "#000000";
+  ectx.fillRect(0, 0, w, h);
 
   for (let i = 0; i < 6500; i++) {
     const x = Math.random() * w;
@@ -139,22 +195,26 @@ function createFeltMaps() {
     ctx.fillRect(x, y, 2, 2);
   }
 
-  // Рисуем одинаковый золотой узор сразу на 3 карты (цвет + блеск металла + гладкость)
   const drawInlay = (drawFn) => {
     ctx.save();
-    ctx.strokeStyle = "rgba(226, 186, 94, 0.44)";
+    ctx.strokeStyle = "rgba(232, 190, 96, 0.5)";
     drawFn(ctx, 1);
     ctx.restore();
 
     mctx.save();
-    mctx.strokeStyle = "#e8e8e8";
+    mctx.strokeStyle = "#f2f2f2";
     drawFn(mctx, 1.1);
     mctx.restore();
 
     rctx.save();
-    rctx.strokeStyle = "#484848";
+    rctx.strokeStyle = "#3c3c3c";
     drawFn(rctx, 1.1);
     rctx.restore();
+
+    ectx.save();
+    ectx.strokeStyle = "#d9a23b";
+    drawFn(ectx, 1.0);
+    ectx.restore();
   };
 
   drawInlay((c, lwMul) => {
@@ -209,7 +269,11 @@ function createFeltMaps() {
   const roughnessMap = new THREE.CanvasTexture(rghC);
   roughnessMap.anisotropy = maxAniso;
 
-  return { map, metalnessMap, roughnessMap };
+  const emissiveMap = new THREE.CanvasTexture(emC);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  emissiveMap.anisotropy = maxAniso;
+
+  return { map, metalnessMap, roughnessMap, emissiveMap };
 }
 
 function createWoodFrameMaterial() {
@@ -217,7 +281,7 @@ function createWoodFrameMaterial() {
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#3b2214";
+  ctx.fillStyle = "#3a2113";
   ctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 85; i++) {
     ctx.strokeStyle = i % 2 ? "rgba(18,9,4,0.45)" : "rgba(96,58,34,0.28)";
@@ -233,7 +297,7 @@ function createWoodFrameMaterial() {
   tex.anisotropy = maxAniso;
   return new THREE.MeshStandardMaterial({
     map: tex,
-    roughness: 0.52,
+    roughness: 0.48,
     metalness: 0.1
   });
 }
@@ -241,16 +305,19 @@ function createWoodFrameMaterial() {
 function buildTray() {
   const trayGroup = new THREE.Group();
 
-  const { map, metalnessMap, roughnessMap } = createFeltMaps();
-  const floorMat = new THREE.MeshStandardMaterial({
+  const { map, metalnessMap, roughnessMap, emissiveMap } = createFeltMaps();
+  floorMatRef = new THREE.MeshStandardMaterial({
     map,
     metalnessMap,
     roughnessMap,
+    emissive: new THREE.Color(0xffbd4a),
+    emissiveMap,
+    emissiveIntensity: 0.16,
     metalness: 1.0,
     roughness: 1.0,
-    envMapIntensity: 1.4
+    envMapIntensity: 1.1
   });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(TRAY_W, TRAY_D), floorMat);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(TRAY_W, TRAY_D), floorMatRef);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   trayGroup.add(floor);
@@ -278,10 +345,10 @@ function buildTray() {
   trayGroup.add(topWall, botWall, leftWall, rightWall);
 
   const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xd9aa50,
-    roughness: 0.24,
-    metalness: 0.94,
-    envMapIntensity: 1.6
+    color: 0xe0b258,
+    roughness: 0.22,
+    metalness: 0.96,
+    envMapIntensity: 1.35
   });
   const cornerGeom = new THREE.BoxGeometry(0.58, wallH + 0.04, 0.58);
   const studGeom = new THREE.SphereGeometry(0.068, 12, 12);
@@ -302,7 +369,6 @@ function buildTray() {
     trayGroup.add(stud);
   });
 
-  // Внутренняя латунная окантовка по верхнему и нижнему краю борта
   const trimGeomH = new THREE.BoxGeometry(TRAY_W + 0.08, 0.045, 0.055);
   const trimGeomV = new THREE.BoxGeometry(0.055, 0.045, TRAY_D + 0.08);
   const tTop = new THREE.Mesh(trimGeomH, brassMat);
@@ -319,11 +385,56 @@ function buildTray() {
 }
 buildTray();
 
-// --- ОПТИМИЗИРОВАННЫЙ ПУЛ ИСКР (1 DRAW CALL, 0 АЛЛОКАЦИЙ) ---
-const SPARK_POOL = 72;
-const sparkGeom = new THREE.OctahedronGeometry(0.046, 0);
+// --- АТМОСФЕРНЫЕ ПЫЛИНКИ В СВЕТЕ ФАКЕЛА (1 DRAW CALL) ---
+const DUST_COUNT = 38;
+const dustPositions = new Float32Array(DUST_COUNT * 3);
+const dustSeeds = [];
+for (let i = 0; i < DUST_COUNT; i++) {
+  const x = (Math.random() - 0.5) * (TRAY_W + 0.6);
+  const y = 0.6 + Math.random() * 4.2;
+  const z = (Math.random() - 0.5) * (TRAY_D + 0.6);
+  dustPositions[i * 3] = x;
+  dustPositions[i * 3 + 1] = y;
+  dustPositions[i * 3 + 2] = z;
+  dustSeeds.push({
+    bx: x,
+    by: y,
+    bz: z,
+    phase: Math.random() * Math.PI * 2,
+    speed: 0.35 + Math.random() * 0.45
+  });
+}
+const dustGeom = new THREE.BufferGeometry();
+dustGeom.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
+const dustCanvas = document.createElement("canvas");
+dustCanvas.width = 32;
+dustCanvas.height = 32;
+const dctx = dustCanvas.getContext("2d");
+const dg = dctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+dg.addColorStop(0, "rgba(255, 224, 150, 0.95)");
+dg.addColorStop(0.45, "rgba(255, 190, 96, 0.35)");
+dg.addColorStop(1, "rgba(255, 180, 80, 0)");
+dctx.fillStyle = dg;
+dctx.fillRect(0, 0, 32, 32);
+const dustTex = new THREE.CanvasTexture(dustCanvas);
+
+const dustMat = new THREE.PointsMaterial({
+  map: dustTex,
+  size: 0.14,
+  transparent: true,
+  opacity: 0.65,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false
+});
+const dustPoints = new THREE.Points(dustGeom, dustMat);
+scene.add(dustPoints);
+
+// --- HDR-ПУЛ ИСКР (1 DRAW CALL, 0 АЛЛОКАЦИЙ) ---
+const SPARK_POOL = 80;
+const sparkGeom = new THREE.OctahedronGeometry(0.044, 0);
 const sparkMat = new THREE.MeshBasicMaterial({
   color: 0xffffff,
+  toneMapped: false,
   transparent: true,
   opacity: 0.95,
   blending: THREE.AdditiveBlending,
@@ -354,18 +465,19 @@ scene.add(sparkInstanced);
 
 let sparkCursor = 0;
 function spawnSparks(pos, colorHex, count = 6) {
-  sparkTmpColor.setHex(colorHex);
+  // Умножаем на 2.2, чтобы искры честно попадали в HDR-порог Bloom
+  sparkTmpColor.setHex(colorHex).multiplyScalar(2.2);
   for (let i = 0; i < count; i++) {
     const slot = sparkSlots[sparkCursor];
     const idx = sparkCursor;
     sparkCursor = (sparkCursor + 1) % SPARK_POOL;
 
     const angle = Math.random() * Math.PI * 2;
-    const spd = 1.3 + Math.random() * 2.8;
+    const spd = 1.4 + Math.random() * 2.8;
     slot.active = true;
     slot.pos.set(pos.x, Math.max(0.08, pos.y), pos.z);
-    slot.vel.set(Math.cos(angle) * spd, 1.5 + Math.random() * 2.5, Math.sin(angle) * spd);
-    slot.maxLife = 0.34 + Math.random() * 0.24;
+    slot.vel.set(Math.cos(angle) * spd, 1.6 + Math.random() * 2.6, Math.sin(angle) * spd);
+    slot.maxLife = 0.36 + Math.random() * 0.26;
     slot.life = slot.maxLife;
 
     sparkInstanced.setColorAt(idx, sparkTmpColor);
@@ -386,20 +498,20 @@ const wallPhysMat = new CANNON.Material("wall");
 
 world.addContactMaterial(
   new CANNON.ContactMaterial(dicePhysMat, floorPhysMat, {
-    friction: 0.36,
-    restitution: 0.38
+    friction: 0.38,
+    restitution: 0.36
   })
 );
 world.addContactMaterial(
   new CANNON.ContactMaterial(dicePhysMat, wallPhysMat, {
-    friction: 0.22,
-    restitution: 0.56
+    friction: 0.24,
+    restitution: 0.58
   })
 );
 world.addContactMaterial(
   new CANNON.ContactMaterial(dicePhysMat, dicePhysMat, {
     friction: 0.26,
-    restitution: 0.45
+    restitution: 0.46
   })
 );
 
@@ -454,13 +566,13 @@ function spawnDie(type, matKey = currentMaterial, dropPos = null) {
     mass: type === "d20" ? 1.25 : 1.0,
     shape: data.cannonShape,
     material: dicePhysMat,
-    linearDamping: 0.16,
-    angularDamping: 0.18
+    linearDamping: 0.18,
+    angularDamping: 0.2
   });
 
-  const px = dropPos ? dropPos.x : (Math.random() - 0.5) * (TRAY_W - 2.2);
-  const py = dropPos ? dropPos.y : 2.6 + Math.random() * 1.2;
-  const pz = dropPos ? dropPos.z : (Math.random() - 0.5) * (TRAY_D - 2.4);
+  const px = dropPos ? dropPos.x : (Math.random() - 0.5) * (TRAY_W - 2.4);
+  const py = dropPos ? dropPos.y : 2.6 + Math.random() * 1.1;
+  const pz = dropPos ? dropPos.z : (Math.random() - 0.5) * (TRAY_D - 2.8);
   body.position.set(px, py, pz);
   body.quaternion.setFromEuler(
     Math.random() * Math.PI * 2,
@@ -480,12 +592,12 @@ function spawnDie(type, matKey = currentMaterial, dropPos = null) {
     if (impact > 1.2) {
       const isWall = !!(e.body && e.body.isWall);
       audio.playImpact(impact, die.matKey, isWall);
-      if (impact > 3.5) {
+      if (impact > 3.4) {
         const contactPt = e.contact.ri.vadd(body.position);
         spawnSparks(
           contactPt,
           (MATERIALS[die.matKey] || MATERIALS.wood).sparkColor,
-          impact > 6.5 ? 9 : 4
+          impact > 6.2 ? 9 : 4
         );
       }
     }
@@ -533,6 +645,7 @@ function startRollState() {
   totalEl.textContent = "...";
 }
 
+// Умный бросок: кости влетают со стороны, противоположной направлению броска, и красиво рассыпаются по центру стола
 function throwAllDice(dirX = 0, dirZ = -1, power = 1.0) {
   audio.unlock();
   if (diceList.length === 0) {
@@ -541,21 +654,37 @@ function throwAllDice(dirX = 0, dirZ = -1, power = 1.0) {
   }
   audio.playThrow();
   if (hintEl) hintEl.style.opacity = "0";
+  runePulse = 0.7;
 
-  const clampedPower = Math.max(0.65, Math.min(1.55, power));
+  const clampedPower = Math.max(0.65, Math.min(1.35, power));
+  const len = Math.hypot(dirX, dirZ) || 1;
+  const nx = dirX / len;
+  const nz = dirZ / len;
+  const perpX = -nz;
+  const perpZ = nx;
+
   diceList.forEach((d, idx) => {
-    const spreadX = ((idx % 3) - 1) * 1.15 + (Math.random() - 0.5) * 0.4;
-    const spreadZ = (Math.floor(idx / 3) - 0.5) * 1.15 + (Math.random() - 0.5) * 0.4;
+    const lane = ((idx % 4) - 1.5) * 0.92;
+    const row = Math.floor(idx / 4) * 0.95;
+
+    // Старт ближе к ближнему борту, полёт через центр рунного круга
+    const sx = -nx * (1.85 + row * 0.45) + perpX * lane + (Math.random() - 0.5) * 0.25;
+    const sz = -nz * (2.35 + row * 0.45) + perpZ * lane + (Math.random() - 0.5) * 0.25;
 
     d.body.position.set(
-      Math.max(-TRAY_W / 2 + 0.95, Math.min(TRAY_W / 2 - 0.95, spreadX - dirX * 1.1)),
-      2.2 + idx * 0.34,
-      Math.max(-TRAY_D / 2 + 1.05, Math.min(TRAY_D / 2 - 1.05, spreadZ - dirZ * 1.1))
+      Math.max(-TRAY_W / 2 + 0.9, Math.min(TRAY_W / 2 - 0.9, sx)),
+      2.05 + idx * 0.28,
+      Math.max(-TRAY_D / 2 + 1.0, Math.min(TRAY_D / 2 - 1.0, sz))
     );
+
+    // Скорость направлена к центру + мягкий веер, чтобы кости не сбивались у дальней стенки
+    const toCenterX = -d.body.position.x * 1.15;
+    const toCenterZ = -d.body.position.z * 1.15;
+
     d.body.velocity.set(
-      dirX * 8.2 * clampedPower + (Math.random() - 0.5) * 3.5,
-      3.0 + Math.random() * 2.2,
-      dirZ * 8.2 * clampedPower + (Math.random() - 0.5) * 3.5
+      (nx * 3.4 + toCenterX) * clampedPower + (Math.random() - 0.5) * 2.4,
+      2.6 + Math.random() * 1.8,
+      (nz * 3.4 + toCenterZ) * clampedPower + (Math.random() - 0.5) * 2.4
     );
     d.body.angularVelocity.set(
       (Math.random() - 0.5) * 26,
@@ -574,6 +703,7 @@ function showSettledResults() {
   let hasCrit = false;
 
   const rect = renderer.domElement.getBoundingClientRect();
+  const items = [];
 
   diceList.forEach((d) => {
     const res = readDieValue(d);
@@ -583,26 +713,53 @@ function showSettledResults() {
     if (isCrit) hasCrit = true;
 
     _projVec.copy(d.mesh.position);
-    _projVec.y += 0.65;
+    _projVec.y += 0.68;
     _projVec.project(camera);
 
-    const sx = Math.max(24, Math.min(rect.width - 24, (_projVec.x * 0.5 + 0.5) * rect.width));
-    const sy = Math.max(20, (-_projVec.y * 0.5 + 0.5) * rect.height - 36);
+    const sx = Math.max(28, Math.min(rect.width - 28, (_projVec.x * 0.5 + 0.5) * rect.width));
+    const sy = Math.max(22, Math.min(rect.height - 22, (-_projVec.y * 0.5 + 0.5) * rect.height - 34));
 
-    const badge = document.createElement("div");
-    badge.className = "die-badge" + (isCrit ? " crit" : isFumble ? " fumble" : "");
-    badge.style.left = `${sx}px`;
-    badge.style.top = `${sy}px`;
-    badge.innerHTML = isCrit
-      ? `<span class="crit-tag">КРИТ</span>${res.value}`
-      : `${res.value}`;
-    labelsLayer.appendChild(badge);
+    items.push({ x: sx, y: sy, res, isCrit, isFumble, pos: d.mesh.position });
 
     if (isCrit) {
-      spawnSparks(d.mesh.position, 0xffe478, 12);
+      spawnSparks(d.mesh.position, 0xffe478, 14);
     }
   });
 
+  // Анти-наложение бейджей (4 быстрые итерации расталкивания в 2D)
+  for (let iter = 0; iter < 4; iter++) {
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i];
+        const b = items[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minX = (a.isCrit || b.isCrit) ? 56 : 36;
+        const minY = 26;
+        if (Math.abs(dx) < minX && Math.abs(dy) < minY) {
+          const pushX = (dx >= 0 ? 1 : -1) * (minX - Math.abs(dx)) * 0.4;
+          const pushY = (dy >= 0 ? 1 : -1) * (minY - Math.abs(dy)) * 0.4;
+          a.x = Math.max(28, Math.min(rect.width - 28, a.x - pushX));
+          b.x = Math.max(28, Math.min(rect.width - 28, b.x + pushX));
+          a.y = Math.max(20, Math.min(rect.height - 20, a.y - pushY));
+          b.y = Math.max(20, Math.min(rect.height - 20, b.y + pushY));
+        }
+      }
+    }
+  }
+
+  items.forEach((it) => {
+    const badge = document.createElement("div");
+    badge.className = "die-badge" + (it.isCrit ? " crit" : it.isFumble ? " fumble" : "");
+    badge.style.left = `${it.x}px`;
+    badge.style.top = `${it.y}px`;
+    badge.innerHTML = it.isCrit
+      ? `<span class="crit-tag">КРИТ</span>${it.res.value}`
+      : `${it.res.value}`;
+    labelsLayer.appendChild(badge);
+  });
+
+  if (hasCrit) runePulse = 1.4;
   totalEl.textContent = String(sum);
   audio.playSettle(hasCrit);
 }
@@ -624,16 +781,16 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 
   if (dist < 18) {
     const a = Math.random() * Math.PI * 2;
-    throwAllDice(Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0.85);
+    throwAllDice(Math.cos(a), Math.sin(a), 0.9);
   } else {
     const nx = dx / dist;
     const ny = dy / dist;
-    const speed = Math.min(1.5, (dist / dt) * 1.4);
+    const speed = Math.min(1.35, (dist / dt) * 1.25);
     throwAllDice(nx, ny, speed);
   }
 });
 
-// --- АДАПТАЦИЯ КАМЕРЫ ---
+// --- АДАПТАЦИЯ КАМЕРЫ И COMPOSER ---
 function handleResize() {
   const w = container.clientWidth;
   const h = container.clientHeight;
@@ -641,6 +798,10 @@ function handleResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
+  if (composer) {
+    composer.setSize(w, h);
+    if (bloomPass) bloomPass.resolution.set(w, h);
+  }
 
   const vFovRad = THREE.MathUtils.degToRad(camera.fov);
   const needH = TRAY_D + 1.35;
@@ -683,8 +844,8 @@ Object.entries(MATERIALS).forEach(([key, cfg]) => {
 });
 
 document.getElementById("roll-btn").addEventListener("click", () => {
-  const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.2;
-  throwAllDice(Math.cos(a), Math.sin(a), 1.05);
+  const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+  throwAllDice(Math.cos(a), Math.sin(a), 1.0);
 });
 
 document.getElementById("clear-btn").addEventListener("click", () => {
@@ -704,9 +865,9 @@ muteBtn.addEventListener("click", () => {
 });
 
 // Стартовый набор
-spawnDie("d6", currentMaterial, { x: -1.0, y: 2.5, z: 0.3 });
-spawnDie("d12", currentMaterial, { x: 1.0, y: 3.1, z: -0.4 });
-spawnDie("d20", currentMaterial, { x: 0.0, y: 3.8, z: 0.6 });
+spawnDie("d6", currentMaterial, { x: -1.1, y: 2.5, z: 0.4 });
+spawnDie("d12", currentMaterial, { x: 1.1, y: 3.1, z: -0.4 });
+spawnDie("d20", currentMaterial, { x: 0.0, y: 3.8, z: 0.5 });
 
 // --- ГЛАВНЫЙ ЦИКЛ ---
 let lastTime = performance.now();
@@ -715,7 +876,26 @@ function animate(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
-  torchLight.intensity = 6.9 + Math.sin(now * 0.007) * 0.65 + Math.sin(now * 0.019) * 0.35;
+  // Живое мерцание факела и дыхание рунного круга
+  torchLight.intensity = 7.4 + Math.sin(now * 0.007) * 0.75 + Math.sin(now * 0.019) * 0.35;
+  if (runePulse > 0) runePulse = Math.max(0, runePulse - dt * 1.4);
+  if (floorMatRef) {
+    floorMatRef.emissiveIntensity = 0.14 + Math.sin(now * 0.002) * 0.04 + runePulse * 0.85;
+  }
+
+  // Плавное парение пылинок
+  const posAttr = dustGeom.attributes.position;
+  const t = now * 0.001;
+  for (let i = 0; i < DUST_COUNT; i++) {
+    const s = dustSeeds[i];
+    posAttr.setXYZ(
+      i,
+      s.bx + Math.sin(t * s.speed + s.phase) * 0.25,
+      s.by + Math.cos(t * s.speed * 0.8 + s.phase) * 0.18,
+      s.bz + Math.sin(t * s.speed * 0.6 + s.phase * 1.7) * 0.25
+    );
+  }
+  posAttr.needsUpdate = true;
 
   if (isRolling && diceList.length > 0) {
     world.step(1 / 60, dt, 3);
@@ -791,6 +971,10 @@ function animate(now) {
     sparkInstanced.instanceMatrix.needsUpdate = true;
   }
 
-  renderer.render(scene, camera);
+  if (composer) {
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 requestAnimationFrame(animate);
