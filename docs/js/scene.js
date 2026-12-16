@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
 import { AudioEngine } from "./audio.js";
-import { DICE_TYPES, MATERIALS, createDieVisual, readDieValue } from "./diceFactory.js";
+import { DICE_TYPES, MATERIALS, createDieVisual, readDieValue, setMaxAnisotropy } from "./diceFactory.js";
 
 const TRAY_W = 5.4;
 const TRAY_D = 7.4;
@@ -38,50 +38,44 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.16;
+setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
 container.appendChild(renderer.domElement);
 
-// Процедурная карта отражений (тёплая таверна + холодный лунный акцент)
+// Контрастная ювелирная карта отражений (резкие блики на гранях рубина, бронзы и обсидиана)
 function buildEnvMap() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x16121c);
+  envScene.background = new THREE.Color(0x110e18);
 
-  const warmPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(10, 10),
-    new THREE.MeshBasicMaterial({ color: 0xffd28e, side: THREE.DoubleSide })
-  );
-  warmPanel.position.set(6, 9, 5);
-  warmPanel.lookAt(0, 0, 0);
-  envScene.add(warmPanel);
+  const addPanel = (w, h, color, pos) => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+    );
+    m.position.set(pos[0], pos[1], pos[2]);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+  };
 
-  const coolPanel = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 8),
-    new THREE.MeshBasicMaterial({ color: 0x5c8cff, side: THREE.DoubleSide })
-  );
-  coolPanel.position.set(-7, 6, -5);
-  coolPanel.lookAt(0, 0, 0);
-  envScene.add(coolPanel);
+  // Яркие полосы для острых бликов на фасках и кристаллах
+  addPanel(14, 2.2, 0xfff3d6, [6, 10, 6]);
+  addPanel(10, 1.8, 0xffffff, [-5, 11, 4]);
+  addPanel(9, 2.5, 0xffbe6b, [8, 5, -4]);
+  addPanel(8, 2.2, 0x7cb2ff, [-8, 7, -6]);
+  addPanel(4, 4, 0xffe49c, [0, 13, -1]);
 
-  const goldRing = new THREE.Mesh(
-    new THREE.RingGeometry(2.5, 3.2, 32),
-    new THREE.MeshBasicMaterial({ color: 0xffb347, side: THREE.DoubleSide })
-  );
-  goldRing.position.set(0, 11, 0);
-  goldRing.rotation.x = Math.PI / 2;
-  envScene.add(goldRing);
-
-  const envRT = pmrem.fromScene(envScene, 0.04);
+  const envRT = pmrem.fromScene(envScene, 0.025);
   pmrem.dispose();
   return envRT.texture;
 }
 scene.environment = buildEnvMap();
 
 // Освещение
-const ambient = new THREE.AmbientLight(0xd9c8b4, 0.45);
+const ambient = new THREE.AmbientLight(0xd9c8b4, 0.42);
 scene.add(ambient);
 
-const keyLight = new THREE.DirectionalLight(0xffdfb0, 2.2);
+const keyLight = new THREE.DirectionalLight(0xffe6bd, 2.35);
 keyLight.position.set(3.8, 12.5, 4.2);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.width = 1024;
@@ -95,11 +89,11 @@ keyLight.shadow.camera.bottom = -5.6;
 keyLight.shadow.bias = -0.0008;
 scene.add(keyLight);
 
-const torchLight = new THREE.PointLight(0xff9c42, 6.5, 16, 1.5);
-torchLight.position.set(-2.8, 4.2, 3.2);
+const torchLight = new THREE.PointLight(0xffa14a, 6.8, 16, 1.5);
+torchLight.position.set(-2.8, 4.4, 3.2);
 scene.add(torchLight);
 
-const rimLight = new THREE.DirectionalLight(0x7ca6ff, 0.85);
+const rimLight = new THREE.DirectionalLight(0x88b4ff, 0.95);
 rimLight.position.set(-5.0, 6.5, -5.0);
 scene.add(rimLight);
 
@@ -119,7 +113,6 @@ function createFeltTexture() {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Зерно тёмной кожи/сукна
   for (let i = 0; i < 6000; i++) {
     const x = Math.random() * w;
     const y = Math.random() * h;
@@ -127,7 +120,6 @@ function createFeltTexture() {
     ctx.fillRect(x, y, 2, 2);
   }
 
-  // Тонкая золотая рамка
   ctx.strokeStyle = "rgba(214, 174, 88, 0.28)";
   ctx.lineWidth = 3;
   ctx.strokeRect(22, 22, w - 44, h - 44);
@@ -135,7 +127,6 @@ function createFeltTexture() {
   ctx.lineWidth = 1.5;
   ctx.strokeRect(32, 32, w - 64, h - 64);
 
-  // Алхимический рунный круг в центре
   const cx = w / 2;
   const cy = h / 2;
   ctx.save();
@@ -148,7 +139,6 @@ function createFeltTexture() {
     ctx.stroke();
   });
 
-  // 8-лучевая звезда-компас
   ctx.strokeStyle = "rgba(222, 182, 92, 0.18)";
   ctx.lineWidth = 1.6;
   for (let i = 0; i < 8; i++) {
@@ -159,7 +149,6 @@ function createFeltTexture() {
     ctx.stroke();
   }
 
-  // Вписанный октагон
   ctx.beginPath();
   for (let i = 0; i <= 8; i++) {
     const a = (i * Math.PI) / 4 + Math.PI / 8;
@@ -170,7 +159,6 @@ function createFeltTexture() {
   }
   ctx.stroke();
 
-  // Декоративные деления на внешнем кольце
   for (let i = 0; i < 36; i++) {
     const a = (i * Math.PI * 2) / 36;
     ctx.beginPath();
@@ -182,7 +170,7 @@ function createFeltTexture() {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = maxAnisotropy;
   return tex;
 }
 
@@ -214,7 +202,6 @@ function createWoodFrameMaterial() {
 function buildTray() {
   const trayGroup = new THREE.Group();
 
-  // Пол подноса
   const floorMat = new THREE.MeshStandardMaterial({
     map: createFeltTexture(),
     roughness: 0.88,
@@ -225,7 +212,6 @@ function buildTray() {
   floor.receiveShadow = true;
   trayGroup.add(floor);
 
-  // Деревянные борта
   const woodMat = createWoodFrameMaterial();
   const wallThick = 0.42;
   const wallH = 0.82;
@@ -248,11 +234,10 @@ function buildTray() {
 
   trayGroup.add(topWall, botWall, leftWall, rightWall);
 
-  // Латунные уголки и заклёпки
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xd4a44b,
-    roughness: 0.28,
-    metalness: 0.9
+    roughness: 0.25,
+    metalness: 0.92
   });
   const cornerGeom = new THREE.BoxGeometry(0.56, wallH + 0.04, 0.56);
   const studGeom = new THREE.SphereGeometry(0.065, 10, 10);
@@ -273,7 +258,6 @@ function buildTray() {
     trayGroup.add(stud);
   });
 
-  // Внутренняя золотая кайма по верхнему краю борта
   const trimGeomH = new THREE.BoxGeometry(TRAY_W + 0.08, 0.04, 0.05);
   const trimGeomV = new THREE.BoxGeometry(0.05, 0.04, TRAY_D + 0.08);
   const tTop = new THREE.Mesh(trimGeomH, brassMat);
@@ -344,20 +328,17 @@ world.addContactMaterial(
   })
 );
 
-// Пол
 const floorBody = new CANNON.Body({ mass: 0, material: floorPhysMat });
 floorBody.addShape(new CANNON.Plane());
 floorBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
 world.addBody(floorBody);
 
-// Потолок (чтобы кубики никогда не вылетели из кадра)
 const ceilBody = new CANNON.Body({ mass: 0, material: wallPhysMat });
 ceilBody.addShape(new CANNON.Plane());
 ceilBody.position.set(0, 6.2, 0);
 ceilBody.quaternion.setFromEuler(Math.PI / 2, 0, 0);
 world.addBody(ceilBody);
 
-// 4 стены
 function addWall(x, z, w, d) {
   const b = new CANNON.Body({ mass: 0, material: wallPhysMat });
   b.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, WALL_H * 4, d / 2)));
@@ -371,7 +352,7 @@ addWall(-TRAY_W / 2 - 0.5, 0, 1.0, TRAY_D + 2);
 addWall(TRAY_W / 2 + 0.5, 0, 1.0, TRAY_D + 2);
 
 // --- УПРАВЛЕНИЕ КУБИКАМИ ---
-let currentMaterial = "obsidian";
+let currentMaterial = "ruby";
 const diceList = [];
 let isRolling = false;
 let settleTimer = 0;
@@ -492,9 +473,9 @@ function throwAllDice(dirX = 0, dirZ = -1, power = 1.0) {
     const spreadZ = (Math.floor(idx / 3) - 0.5) * 1.15 + (Math.random() - 0.5) * 0.4;
 
     d.body.position.set(
-      Math.max(-TRAY_W / 2 + 0.9, Math.min(TRAY_W / 2 - 0.9, spreadX - dirX * 1.1)),
-      2.2 + idx * 0.32,
-      Math.max(-TRAY_D / 2 + 1.0, Math.min(TRAY_D / 2 - 1.0, spreadZ - dirZ * 1.1))
+      Math.max(-TRAY_W / 2 + 0.95, Math.min(TRAY_W / 2 - 0.95, spreadX - dirX * 1.1)),
+      2.2 + idx * 0.34,
+      Math.max(-TRAY_D / 2 + 1.05, Math.min(TRAY_D / 2 - 1.05, spreadZ - dirZ * 1.1))
     );
     d.body.velocity.set(
       dirX * 8.2 * clampedPower + (Math.random() - 0.5) * 3.5,
@@ -525,13 +506,13 @@ function showSettledResults() {
     const isFumble = res.value === 1;
     if (isCrit) hasCrit = true;
 
-    // Проецируем 3D-позицию кубика на экран
     const proj = d.mesh.position.clone();
-    proj.y += 0.72;
+    proj.y += 0.65;
     proj.project(camera);
 
-    const sx = (proj.x * 0.5 + 0.5) * rect.width;
-    const sy = (-proj.y * 0.5 + 0.5) * rect.height;
+    const sx = Math.max(24, Math.min(rect.width - 24, (proj.x * 0.5 + 0.5) * rect.width));
+    // Смещаем бейдж заметно выше кубика, чтобы он никогда не закрывал верхнюю грань
+    const sy = Math.max(20, (-proj.y * 0.5 + 0.5) * rect.height - 34);
 
     const badge = document.createElement("div");
     badge.className = "die-badge" + (isCrit ? " crit" : isFumble ? " fumble" : "");
@@ -567,18 +548,17 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   pointerStart = null;
 
   if (dist < 18) {
-    // Короткий тап — лёгкий случайный переброс
     const a = Math.random() * Math.PI * 2;
     throwAllDice(Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0.85);
   } else {
     const nx = dx / dist;
     const ny = dy / dist;
-    const speed = Math.min(1.5, dist / dt * 1.4);
+    const speed = Math.min(1.5, (dist / dt) * 1.4);
     throwAllDice(nx, ny, speed);
   }
 });
 
-// --- АДАПТАЦИЯ КАМЕРЫ ПОД ЛЮБОЙ ЭКРАН ---
+// --- АДАПТАЦИЯ КАМЕРЫ ---
 function handleResize() {
   const w = container.clientWidth;
   const h = container.clientHeight;
@@ -587,10 +567,9 @@ function handleResize() {
   camera.updateProjectionMatrix();
   renderer.setSize(w, h, false);
 
-  // Подбираем высоту камеры так, чтобы весь поднос с бортами красиво влез в экран
   const vFovRad = THREE.MathUtils.degToRad(camera.fov);
-  const needH = TRAY_D + 1.45;
-  const needW = TRAY_W + 1.35;
+  const needH = TRAY_D + 1.35;
+  const needW = TRAY_W + 1.25;
   const distForH = needH / (2 * Math.tan(vFovRad / 2));
   const distForW = needW / (2 * Math.tan(vFovRad / 2) * camera.aspect);
   const dist = Math.max(distForH, distForW);
@@ -601,7 +580,7 @@ function handleResize() {
 window.addEventListener("resize", handleResize);
 handleResize();
 
-// --- ИНТЕРФЕЙС ТЕСТОВОГО СТЕНДА ЭТАПА 1 ---
+// --- ИНТЕРФЕЙС ---
 const diceBar = document.getElementById("dice-bar");
 DICE_TYPES.forEach((type) => {
   const btn = document.createElement("button");
@@ -638,6 +617,7 @@ document.getElementById("clear-btn").addEventListener("click", () => {
   audio.haptic("light");
   removeAllDice();
   spawnDie("d6", currentMaterial);
+  spawnDie("d12", currentMaterial);
   spawnDie("d20", currentMaterial);
 });
 
@@ -648,10 +628,10 @@ muteBtn.addEventListener("click", () => {
   muteBtn.textContent = muted ? "🔇" : "🔊";
 });
 
-// Стартовый красивый набор при открытии
-spawnDie("d6", currentMaterial, { x: -0.9, y: 2.5, z: 0.3 });
-spawnDie("d12", currentMaterial, { x: 0.9, y: 3.1, z: -0.4 });
-spawnDie("d20", currentMaterial, { x: 0.0, y: 3.8, z: 0.5 });
+// Стартовый набор
+spawnDie("d6", currentMaterial, { x: -1.0, y: 2.5, z: 0.3 });
+spawnDie("d12", currentMaterial, { x: 1.0, y: 3.1, z: -0.4 });
+spawnDie("d20", currentMaterial, { x: 0.0, y: 3.8, z: 0.6 });
 
 // --- ГЛАВНЫЙ ЦИКЛ ---
 let lastTime = performance.now();
@@ -660,8 +640,7 @@ function animate(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
-  // Лёгкое живое мерцание факела
-  torchLight.intensity = 6.2 + Math.sin(now * 0.007) * 0.55 + Math.sin(now * 0.019) * 0.3;
+  torchLight.intensity = 6.5 + Math.sin(now * 0.007) * 0.55 + Math.sin(now * 0.019) * 0.3;
 
   if (isRolling && diceList.length > 0) {
     world.step(1 / 60, dt, 3);
@@ -680,7 +659,6 @@ function animate(now) {
     });
 
     if (allSlow || rollElapsed > 4.2) {
-      // Проверка на «застрявший ребром» кубик
       let nudged = false;
       if (rollElapsed < 3.6) {
         diceList.forEach((d) => {
@@ -711,7 +689,6 @@ function animate(now) {
     }
   }
 
-  // Обновление частиц искр
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i];
     s.life -= dt;
