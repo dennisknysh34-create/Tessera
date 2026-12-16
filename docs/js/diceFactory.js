@@ -7,30 +7,30 @@ export const MATERIALS = {
   wood: {
     name: "Дуб",
     swatch: "#6b4423",
-    ink: "#fff6dc",
+    ink: "#f6ebd0",
     inkStroke: "#140802",
     sparkColor: 0xf4c873
   },
   bronze: {
     name: "Бронза",
     swatch: "#c79248",
-    ink: "#fff8df",
+    ink: "#fff5d4",
     inkStroke: "#241305",
     sparkColor: 0xffd27a
   },
   ruby: {
     name: "Рубин",
-    swatch: "#c41236",
-    ink: "#fff6d6",
+    swatch: "#d4143e",
+    ink: "#fff3cc",
     inkStroke: "#260208",
-    sparkColor: 0xff6284
+    sparkColor: 0xff547c
   },
   obsidian: {
     name: "Обсидиан",
     swatch: "#1b1b26",
-    ink: "#ffda70",
+    ink: "#ffd86e",
     inkStroke: "#040407",
-    sparkColor: 0xffbf52
+    sparkColor: 0xffb845
   }
 };
 
@@ -44,19 +44,89 @@ const numberTexCache = new Map();
 const d4TexCache = new Map();
 const decalMatCache = new Map();
 const polyDataCache = new Map();
-let rubyCoreMat = null;
 
-function getRubyCoreMaterial() {
-  if (rubyCoreMat) return rubyCoreMat;
-  rubyCoreMat = new THREE.MeshStandardMaterial({
-    color: 0xff1c4a,
-    emissive: 0xb8042c,
-    emissiveIntensity: 1.55,
-    roughness: 0.2,
-    metalness: 0.35,
-    flatShading: true
-  });
-  return rubyCoreMat;
+let rubyCoreMat = null;
+let rubyFacetMat = null;
+
+function getRubyInnerMaterials() {
+  if (!rubyCoreMat) {
+    // Светящееся ядро самоцвета (запускает мягкий HDR-bloom из глубины камня)
+    rubyCoreMat = new THREE.MeshStandardMaterial({
+      color: 0xff1648,
+      emissive: 0xff1a4b,
+      emissiveIntensity: 2.35,
+      roughness: 0.2,
+      metalness: 0.25,
+      flatShading: true
+    });
+  }
+  if (!rubyFacetMat) {
+    // Внутренний зеркальный павильон, отражающий HDR-свет сквозь грани рубина
+    rubyFacetMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b68,
+      emissive: 0x6b021a,
+      emissiveIntensity: 0.75,
+      roughness: 0.06,
+      metalness: 0.95,
+      envMapIntensity: 2.4,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.55
+    });
+  }
+  return { rubyCoreMat, rubyFacetMat };
+}
+
+// Преобразование карты высот в настоящую tangent-space Normal Map через оператор Собеля
+function heightCanvasToNormalTexture(heightCanvas, strength = 2.6) {
+  const w = heightCanvas.width;
+  const h = heightCanvas.height;
+  const hCtx = heightCanvas.getContext("2d");
+  const src = hCtx.getImageData(0, 0, w, h).data;
+
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = w;
+  outCanvas.height = h;
+  const oCtx = outCanvas.getContext("2d");
+  const outImg = oCtx.createImageData(w, h);
+  const dst = outImg.data;
+
+  const sample = (x, y) => {
+    const wx = (x + w) % w;
+    const wy = (y + h) % h;
+    return src[(wy * w + wx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const dz = 1.0;
+      const invLen = 1.0 / Math.hypot(dx, dy, dz);
+
+      const idx = (y * w + x) * 4;
+      dst[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      dst[idx + 3] = 255;
+    }
+  }
+  oCtx.putImageData(outImg, 0, 0);
+
+  const tex = new THREE.CanvasTexture(outCanvas);
+  // Normal map обязана оставаться в линейном пространстве (без SRGBColorSpace)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
 }
 
 function buildProceduralMaps(matKey) {
@@ -67,12 +137,12 @@ function buildProceduralMaps(matKey) {
   colorCanvas.height = size;
   const ctx = colorCanvas.getContext("2d");
 
-  const bumpCanvas = document.createElement("canvas");
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
-  const bctx = bumpCanvas.getContext("2d");
-  bctx.fillStyle = "#808080";
-  bctx.fillRect(0, 0, size, size);
+  const heightCanvas = document.createElement("canvas");
+  heightCanvas.width = size;
+  heightCanvas.height = size;
+  const hctx = heightCanvas.getContext("2d");
+  hctx.fillStyle = "#808080";
+  hctx.fillRect(0, 0, size, size);
 
   const roughCanvas = document.createElement("canvas");
   roughCanvas.width = size;
@@ -80,71 +150,105 @@ function buildProceduralMaps(matKey) {
   const rctx = roughCanvas.getContext("2d");
 
   let emissiveMap = null;
+  let normalStrength = 2.4;
 
   if (matKey === "wood") {
-    rctx.fillStyle = "#9e9e9e";
+    normalStrength = 2.8;
+    rctx.fillStyle = "#a8a8a8";
     rctx.fillRect(0, 0, size, size);
 
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, "#7c4e2a");
-    grad.addColorStop(0.5, "#5a3519");
-    grad.addColorStop(1, "#724725");
+    grad.addColorStop(0, "#7f4e28");
+    grad.addColorStop(0.5, "#593317");
+    grad.addColorStop(1, "#744522");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 100; i++) {
-      const y = (i / 100) * size;
+    // Волокна и поры дуба
+    for (let i = 0; i < 110; i++) {
+      const y = (i / 110) * size;
       const dark = i % 2 === 0;
-      ctx.strokeStyle = dark ? "rgba(28,12,4,0.38)" : "rgba(155,104,58,0.24)";
-      ctx.lineWidth = 1 + (i % 3);
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      for (let x = 0; x <= size; x += 32) {
-        ctx.lineTo(x, y + Math.sin(x * 0.03 + i * 0.7) * 4);
-      }
-      ctx.stroke();
+      const phase = i * 0.63;
+      const amp = 3 + (i % 4) * 1.3;
 
-      bctx.strokeStyle = dark ? "rgba(75,75,75,0.48)" : "rgba(175,175,175,0.32)";
-      bctx.lineWidth = 1.5;
-      bctx.stroke();
+      const trace = (c) => {
+        c.beginPath();
+        c.moveTo(0, y);
+        for (let x = 0; x <= size; x += 24) {
+          c.lineTo(x, y + Math.sin(x * 0.035 + phase) * amp);
+        }
+        c.stroke();
+      };
 
-      rctx.strokeStyle = dark ? "rgba(190,190,190,0.35)" : "rgba(110,110,110,0.28)";
-      rctx.lineWidth = 1.5;
-      rctx.stroke();
+      ctx.strokeStyle = dark ? "rgba(24,10,3,0.44)" : "rgba(165,112,62,0.24)";
+      ctx.lineWidth = 1.2 + (i % 3) * 0.8;
+      trace(ctx);
+
+      hctx.strokeStyle = dark ? "rgba(55,55,55,0.65)" : "rgba(195,195,195,0.42)";
+      hctx.lineWidth = 1.6;
+      trace(hctx);
+
+      rctx.strokeStyle = dark ? "rgba(225,225,225,0.55)" : "rgba(115,115,115,0.35)";
+      rctx.lineWidth = 1.6;
+      trace(rctx);
     }
   } else if (matKey === "bronze") {
-    rctx.fillStyle = "#4c4c4c";
+    normalStrength = 2.2;
+    rctx.fillStyle = "#3a3a3a";
     rctx.fillRect(0, 0, size, size);
 
-    const grad = ctx.createRadialGradient(size * 0.36, size * 0.32, 10, size * 0.5, size * 0.5, size * 0.78);
-    grad.addColorStop(0, "#e8ba68");
-    grad.addColorStop(0.55, "#b9833b");
-    grad.addColorStop(1, "#6f481a");
+    const grad = ctx.createRadialGradient(size * 0.35, size * 0.32, 8, size * 0.5, size * 0.5, size * 0.8);
+    grad.addColorStop(0, "#f2c672");
+    grad.addColorStop(0.52, "#c68b3e");
+    grad.addColorStop(1, "#704618");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 480; i++) {
+    // Кованые микроуглубления + тонкие царапины шлифовки
+    for (let i = 0; i < 420; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
-      const r = 1 + Math.random() * 5;
-      const bright = Math.random() > 0.5;
-      ctx.fillStyle = bright ? "rgba(255,238,186,0.11)" : "rgba(40,22,5,0.15)";
+      const r = 1.5 + Math.random() * 5.5;
+      const dimple = Math.random() > 0.45;
+      ctx.fillStyle = dimple ? "rgba(42,22,5,0.16)" : "rgba(255,240,192,0.12)";
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
 
-      bctx.fillStyle = bright ? "rgba(165,165,165,0.25)" : "rgba(88,88,88,0.25)";
-      bctx.beginPath();
-      bctx.arc(x, y, r, 0, Math.PI * 2);
-      bctx.fill();
+      hctx.fillStyle = dimple ? "rgba(75,75,75,0.32)" : "rgba(175,175,175,0.26)";
+      hctx.beginPath();
+      hctx.arc(x, y, r, 0, Math.PI * 2);
+      hctx.fill();
 
-      rctx.fillStyle = bright ? "rgba(55,55,55,0.3)" : "rgba(130,130,130,0.3)";
+      rctx.fillStyle = dimple ? "rgba(118,118,118,0.34)" : "rgba(42,42,42,0.34)";
       rctx.beginPath();
       rctx.arc(x, y, r, 0, Math.PI * 2);
       rctx.fill();
     }
+
+    for (let i = 0; i < 160; i++) {
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      const len = 14 + Math.random() * 34;
+      const a = Math.random() * Math.PI;
+      hctx.strokeStyle = "rgba(155,155,155,0.25)";
+      hctx.lineWidth = 0.8;
+      hctx.beginPath();
+      hctx.moveTo(x, y);
+      hctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+      hctx.stroke();
+
+      rctx.strokeStyle = "rgba(95,95,95,0.28)";
+      rctx.lineWidth = 0.8;
+      rctx.beginPath();
+      rctx.moveTo(x, y);
+      rctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+      rctx.stroke();
+    }
   } else if (matKey === "obsidian") {
-    rctx.fillStyle = "#1c1c1c";
+    normalStrength = 3.2;
+    // Само стекло ультра-гладкое (почти зеркало), шероховатые только жилы
+    rctx.fillStyle = "#101010";
     rctx.fillRect(0, 0, size, size);
 
     const emCanvas = document.createElement("canvas");
@@ -155,20 +259,32 @@ function buildProceduralMaps(matKey) {
     ectx.fillRect(0, 0, size, size);
 
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, "#191926");
-    grad.addColorStop(0.5, "#090910");
-    grad.addColorStop(1, "#161522");
+    grad.addColorStop(0, "#12121d");
+    grad.addColorStop(0.5, "#050509");
+    grad.addColorStop(1, "#11101b");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Золотые прожилки кинцуги с мягким свечением
+    // Раковистые волны вулканического стекла на карте высот
+    for (let i = 0; i < 24; i++) {
+      const cx = Math.random() * size;
+      const cy = Math.random() * size;
+      const r = 18 + Math.random() * 42;
+      hctx.strokeStyle = i % 2 === 0 ? "rgba(150,150,150,0.22)" : "rgba(105,105,105,0.22)";
+      hctx.lineWidth = 4;
+      hctx.beginPath();
+      hctx.arc(cx, cy, r, 0, Math.PI * 1.4);
+      hctx.stroke();
+    }
+
+    // Расплавленные золотые жилы кинцуги
     for (let i = 0; i < 11; i++) {
       const pts = [];
       let x = Math.random() * size;
       let y = 0;
       pts.push([x, y]);
       while (y < size) {
-        x += (Math.random() - 0.5) * 30;
+        x += (Math.random() - 0.5) * 32;
         y += 14 + Math.random() * 18;
         pts.push([x, y]);
       }
@@ -176,21 +292,41 @@ function buildProceduralMaps(matKey) {
       const drawVein = (targetCtx, stroke, width) => {
         targetCtx.strokeStyle = stroke;
         targetCtx.lineWidth = width;
+        targetCtx.lineCap = "round";
+        targetCtx.lineJoin = "round";
         targetCtx.beginPath();
         pts.forEach(([px, py], idx) => (idx === 0 ? targetCtx.moveTo(px, py) : targetCtx.lineTo(px, py)));
         targetCtx.stroke();
       };
 
       const major = i % 2 === 0;
-      drawVein(ctx, major ? "rgba(255, 204, 88, 0.82)" : "rgba(255, 224, 140, 0.38)", major ? 2.1 : 1.0);
-      drawVein(ectx, major ? "rgba(255, 178, 52, 0.9)" : "rgba(210, 130, 35, 0.45)", major ? 2.4 : 1.1);
-      drawVein(bctx, "rgba(205,205,205,0.5)", 1.6);
-      drawVein(rctx, "rgba(90,90,90,0.6)", 2.0);
+      drawVein(ctx, major ? "rgba(255, 212, 96, 0.92)" : "rgba(255, 224, 140, 0.45)", major ? 2.2 : 1.0);
+      drawVein(ectx, major ? "rgba(255, 184, 58, 1.0)" : "rgba(215, 130, 32, 0.55)", major ? 2.6 : 1.1);
+      drawVein(hctx, "rgba(235,235,235,0.75)", major ? 2.4 : 1.2);
+      drawVein(rctx, "rgba(75,75,75,0.8)", major ? 2.6 : 1.4);
     }
 
     emissiveMap = new THREE.CanvasTexture(emCanvas);
     emissiveMap.colorSpace = THREE.SRGBColorSpace;
     emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  } else if (matKey === "ruby") {
+    // Лёгкие кристаллические микровключения для рубина
+    normalStrength = 0.7;
+    rctx.fillStyle = "#0a0a0a";
+    rctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 40; i++) {
+      hctx.strokeStyle = i % 2 === 0 ? "rgba(155,155,155,0.22)" : "rgba(105,105,105,0.22)";
+      hctx.lineWidth = 1.5;
+      hctx.beginPath();
+      const x = Math.random() * size;
+      const y = Math.random() * size;
+      hctx.moveTo(x, y);
+      hctx.lineTo(x + (Math.random() - 0.5) * 70, y + (Math.random() - 0.5) * 70);
+      hctx.stroke();
+    }
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);
@@ -198,13 +334,12 @@ function buildProceduralMaps(matKey) {
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = maxAnisotropy;
 
-  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
-  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, normalStrength);
 
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
 
-  return { map, bumpMap, roughnessMap, emissiveMap };
+  return { map, normalMap, roughnessMap, emissiveMap };
 }
 
 export function getDieMaterial(matKey) {
@@ -212,66 +347,71 @@ export function getDieMaterial(matKey) {
 
   let mat;
   if (matKey === "ruby") {
+    const { normalMap } = buildProceduralMaps("ruby");
     mat = new THREE.MeshPhysicalMaterial({
-      color: 0xc90d35,
-      emissive: 0x2d020c,
-      emissiveIntensity: 0.35,
-      roughness: 0.045,
-      metalness: 0.03,
-      transmission: 0.68,
-      thickness: 1.5,
+      color: 0xd90b38,
+      emissive: 0x38020f,
+      emissiveIntensity: 0.4,
+      normalMap,
+      normalScale: new THREE.Vector2(0.14, 0.14),
+      roughness: 0.035,
+      metalness: 0.02,
+      transmission: 0.74,
+      thickness: 1.8,
       ior: 1.77,
-      attenuationColor: new THREE.Color(0x8c0020),
-      attenuationDistance: 0.65,
+      attenuationColor: new THREE.Color(0x9e0026),
+      attenuationDistance: 0.85,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
+      clearcoatRoughness: 0.015,
+      iridescence: 0.28,
+      iridescenceIOR: 1.5,
       specularIntensity: 1.0,
-      specularColor: new THREE.Color(0xffced9),
-      envMapIntensity: 2.5
+      specularColor: new THREE.Color(0xffd6e0),
+      envMapIntensity: 1.7
     });
   } else if (matKey === "obsidian") {
-    const { map, bumpMap, roughnessMap, emissiveMap } = buildProceduralMaps("obsidian");
+    const { map, normalMap, roughnessMap, emissiveMap } = buildProceduralMaps("obsidian");
     mat = new THREE.MeshPhysicalMaterial({
       map,
-      bumpMap,
-      bumpScale: 0.012,
+      normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap,
-      roughness: 0.9,
-      metalness: 0.38,
+      roughness: 0.85,
+      metalness: 0.42,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      emissive: new THREE.Color(0xffb444),
+      clearcoatRoughness: 0.025,
+      emissive: new THREE.Color(0xffb440),
       emissiveMap,
-      emissiveIntensity: 0.72,
-      envMapIntensity: 1.9
+      emissiveIntensity: 1.75,
+      envMapIntensity: 1.45
     });
   } else if (matKey === "bronze") {
-    const { map, bumpMap, roughnessMap } = buildProceduralMaps("bronze");
+    const { map, normalMap, roughnessMap } = buildProceduralMaps("bronze");
     mat = new THREE.MeshPhysicalMaterial({
       map,
-      bumpMap,
-      bumpScale: 0.016,
+      normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
       roughnessMap,
-      roughness: 0.95,
-      metalness: 0.92,
-      clearcoat: 0.3,
-      clearcoatRoughness: 0.18,
-      emissive: new THREE.Color(0x1c0f02),
-      emissiveIntensity: 0.14,
-      envMapIntensity: 1.85
+      roughness: 0.92,
+      metalness: 0.96,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.14,
+      emissive: new THREE.Color(0x1f1102),
+      emissiveIntensity: 0.12,
+      envMapIntensity: 1.55
     });
   } else {
-    const { map, bumpMap, roughnessMap } = buildProceduralMaps("wood");
+    const { map, normalMap, roughnessMap } = buildProceduralMaps("wood");
     mat = new THREE.MeshPhysicalMaterial({
       map,
-      bumpMap,
-      bumpScale: 0.028,
+      normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap,
-      roughness: 0.95,
-      metalness: 0.04,
-      clearcoat: 0.25,
-      clearcoatRoughness: 0.35,
-      envMapIntensity: 1.2
+      roughness: 0.96,
+      metalness: 0.03,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.34,
+      envMapIntensity: 0.85
     });
   }
 
@@ -283,6 +423,8 @@ function getDecalMaterial(cacheKey, texture) {
   if (decalMatCache.has(cacheKey)) return decalMatCache.get(cacheKey);
   const mat = new THREE.MeshBasicMaterial({
     map: texture,
+    // Держим яркость чуть ниже порога Bloom (1.02), чтобы цифры всегда были бритвенно чёткими
+    color: new THREE.Color(0.88, 0.88, 0.88),
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -308,7 +450,6 @@ function getNumberTexture(value, matKey, maxVal, isTriangle = false) {
   const text = String(value);
   const twoDigit = text.length > 1;
 
-  // Размер подобран точно в пределах вписанной окружности каждой грани
   let fontSize;
   if (isTriangle) {
     fontSize = twoDigit ? 220 : 280;
@@ -329,7 +470,7 @@ function getNumberTexture(value, matKey, maxVal, isTriangle = false) {
   ctx.lineWidth = twoDigit ? 36 : 42;
   ctx.strokeText(text, cx, cy);
 
-  ctx.fillStyle = isMax ? "#fff2a6" : cfg.ink;
+  ctx.fillStyle = isMax ? "#fff0a0" : cfg.ink;
   ctx.fillText(text, cx, cy);
 
   if ((value === 6 || value === 9) && maxVal >= 10) {
@@ -386,7 +527,7 @@ function getD4FaceTexture(vals, matKey) {
     ctx.strokeStyle = cfg.inkStroke;
     ctx.lineWidth = 22;
     ctx.strokeText(String(vals[idx]), 0, 0);
-    ctx.fillStyle = vals[idx] === 4 ? "#fff2a6" : cfg.ink;
+    ctx.fillStyle = vals[idx] === 4 ? "#fff0a0" : cfg.ink;
     ctx.fillText(String(vals[idx]), 0, 0);
     ctx.restore();
   });
@@ -575,7 +716,7 @@ function createPolyhedronData(type) {
   let rawFaces = [];
   let values = [];
   let d10Meta = null;
-  let bevelRatio = 0.08;
+  let bevelRatio = 0.085;
   let decalSize = 0.5;
   let isTriangle = false;
   const maxVal = parseInt(type.slice(1), 10);
@@ -596,7 +737,7 @@ function createPolyhedronData(type) {
       [0, 2, 1]
     ];
     values = [1, 2, 3, 4];
-    bevelRatio = 0.085;
+    bevelRatio = 0.09;
   } else if (type === "d6") {
     const h = 0.47;
     vertices = [
@@ -618,7 +759,7 @@ function createPolyhedronData(type) {
       [0, 1, 2, 3]
     ];
     values = [6, 1, 3, 4, 2, 5];
-    bevelRatio = 0.11;
+    bevelRatio = 0.12;
     decalSize = 0.74;
   } else if (type === "d8") {
     const R = 0.68;
@@ -641,7 +782,7 @@ function createPolyhedronData(type) {
       [1, 4, 3]
     ];
     values = [1, 3, 5, 7, 4, 2, 8, 6];
-    bevelRatio = 0.08;
+    bevelRatio = 0.085;
     decalSize = 0.52;
     isTriangle = true;
   } else if (type === "d10") {
@@ -672,7 +813,7 @@ function createPolyhedronData(type) {
       d10Meta.push({ pole: 1, s1: a, tip: b, s2: c });
     }
     values = [1, 3, 5, 7, 9, 6, 8, 10, 2, 4];
-    bevelRatio = 0.075;
+    bevelRatio = 0.08;
     decalSize = 0.46;
   } else if (type === "d12") {
     const R = 0.64;
@@ -708,7 +849,7 @@ function createPolyhedronData(type) {
       return sortIndicesCCW(vertices, ranked, dir);
     });
     values = pairOppositeFaces(faceDirs, 12);
-    bevelRatio = 0.08;
+    bevelRatio = 0.085;
     decalSize = 0.54;
   } else if (type === "d20") {
     const R = 0.66;
@@ -744,7 +885,7 @@ function createPolyhedronData(type) {
       return sortIndicesCCW(vertices, ranked, dir);
     });
     values = pairOppositeFaces(faceDirs, 20);
-    bevelRatio = 0.075;
+    bevelRatio = 0.08;
     decalSize = 0.40;
     isTriangle = true;
   }
@@ -780,7 +921,6 @@ function createPolyhedronData(type) {
       }
     }
 
-    // Предрасчёт ориентации декали (для переиспользования без лишних матриц)
     const zAxis = normal.clone().normalize();
     const yRaw = upHint.clone().addScaledVector(zAxis, -upHint.dot(zAxis)).normalize();
     const xAxis = new THREE.Vector3().crossVectors(yRaw, zAxis).normalize();
@@ -790,7 +930,6 @@ function createPolyhedronData(type) {
     );
     const decalPos = center.clone().addScaledVector(normal, 0.008);
 
-    // Для d4 кэшируем треугольную геометрию декали один раз
     let d4TriGeom = null;
     if (type === "d4") {
       const triPts = f.map((vi) =>
@@ -857,11 +996,18 @@ export function createDieVisual(type, matKey) {
   const group = new THREE.Group();
 
   if (matKey === "ruby") {
-    const core = new THREE.Mesh(data.geometry, getRubyCoreMaterial());
-    core.scale.setScalar(0.54);
-    core.rotation.set(0.35, 0.55, 0.25);
+    const { rubyCoreMat: coreMat, rubyFacetMat: facetMat } = getRubyInnerMaterials();
+    const core = new THREE.Mesh(data.geometry, coreMat);
+    core.scale.setScalar(0.44);
+    core.rotation.set(0.4, 0.6, 0.25);
     core.renderOrder = 0;
     group.add(core);
+
+    const pavilion = new THREE.Mesh(data.geometry, facetMat);
+    pavilion.scale.setScalar(0.74);
+    pavilion.rotation.set(-0.28, 0.45, -0.2);
+    pavilion.renderOrder = 0;
+    group.add(pavilion);
   }
 
   const bodyMesh = new THREE.Mesh(data.geometry, getDieMaterial(matKey));
