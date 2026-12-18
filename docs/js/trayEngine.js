@@ -4,7 +4,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import * as CANNON from "cannon-es";
-import { CHAPTERS, MATERIAL_META, MATERIAL_ORDER } from "./content.js?v=7";
+import { CHAPTERS, MATERIAL_META, MATERIAL_KEYS } from "./content.js?v=8";
 import {
   createDieVisual,
   readDieValue,
@@ -13,7 +13,7 @@ import {
   sharedShaderUniforms,
   updateDynamicDie,
   disposeDynamicDie
-} from "./diceFactory.js?v=7";
+} from "./diceFactory.js?v=8";
 
 const TRAY_W = 5.4;
 const TRAY_D = 6.2;
@@ -35,6 +35,9 @@ export class TrayEngine {
     this.settleTimer = 0;
     this.rollElapsed = 0;
     this.rollNonce = 1;
+    this.idleSeconds = 0;
+    this.lastRenderTime = 0;
+    this.meteorPulsesDone = new Set();
     this.runePulse = 0;
     this.shakePower = 0;
     this.currentChapterId = 1;
@@ -77,10 +80,12 @@ export class TrayEngine {
       antialias: true,
       powerPreference: "high-performance"
     });
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
 
@@ -100,23 +105,21 @@ export class TrayEngine {
       const hasHalfFloat =
         isWebGL2 &&
         !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
-      const rt = new THREE.WebGLRenderTarget(
-        Math.max(1, this.container.clientWidth),
-        Math.max(1, this.container.clientHeight),
-        {
-          type: hasHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
-          samples: isWebGL2 && hasHalfFloat ? 4 : 0
-        }
-      );
+      const w = Math.max(1, this.container.clientWidth);
+      const h = Math.max(1, this.container.clientHeight);
+      const rt = new THREE.WebGLRenderTarget(w, h, {
+        type: hasHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        samples: 0
+      });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.setPixelRatio(this.pixelRatio);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
 
       this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, this.container.clientWidth), Math.max(1, this.container.clientHeight)),
-        0.42,
-        0.40,
-        1.06
+        new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+        0.38,
+        0.36,
+        1.08
       );
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
@@ -162,8 +165,8 @@ export class TrayEngine {
     this.keyLight = new THREE.DirectionalLight(0xffe7c2, 2.45);
     this.keyLight.position.set(3.6, 12.8, 4.0);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.width = 2048;
-    this.keyLight.shadow.mapSize.height = 2048;
+    this.keyLight.shadow.mapSize.width = 1024;
+    this.keyLight.shadow.mapSize.height = 1024;
     this.keyLight.shadow.camera.near = 2;
     this.keyLight.shadow.camera.far = 26;
     this.keyLight.shadow.camera.left = -4.2;
@@ -715,7 +718,7 @@ export class TrayEngine {
     const wallPhysMat = new CANNON.Material("wall");
     this.physMatByKey = {};
 
-    MATERIAL_ORDER.forEach((key) => {
+    MATERIAL_KEYS.forEach((key) => {
       const p = getPhysicsProfile(key);
       const cm = new CANNON.Material(`die_${key}`);
       this.physMatByKey[key] = cm;
@@ -734,10 +737,10 @@ export class TrayEngine {
       );
     });
 
-    for (let i = 0; i < MATERIAL_ORDER.length; i++) {
-      for (let j = i; j < MATERIAL_ORDER.length; j++) {
-        const ki = MATERIAL_ORDER[i];
-        const kj = MATERIAL_ORDER[j];
+    for (let i = 0; i < MATERIAL_KEYS.length; i++) {
+      for (let j = i; j < MATERIAL_KEYS.length; j++) {
+        const ki = MATERIAL_KEYS[i];
+        const kj = MATERIAL_KEYS[j];
         const pi = getPhysicsProfile(ki);
         const pj = getPhysicsProfile(kj);
         this.world.addContactMaterial(
@@ -775,6 +778,7 @@ export class TrayEngine {
   }
 
   setChapter(chapter, runeLabel = "×1.5") {
+    this.wake();
     if (!chapter) return;
     this.currentChapterId = chapter.id;
     this.runeLabelText = runeLabel;
@@ -811,6 +815,11 @@ export class TrayEngine {
     const [dr, dg, db] = chapter.dustColor;
     this.dustMat.color.setRGB(dr / 255, dg / 255, db / 255);
     this.dustRiseSpeed = chapter.dustRise || 0;
+  }
+
+  setGravity(g) {
+    this.world.gravity.set(0, g, 0);
+    this.wake();
   }
 
   setRuneRadiusScale(scale) {
@@ -865,7 +874,8 @@ export class TrayEngine {
     this.renderer.setSize(w, h, false);
     if (this.composer) {
       this.composer.setSize(w, h);
-      if (this.bloomPass) this.bloomPass.resolution.set(w, h);
+      if (this.bloomPass) this.bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    this.wake();
     }
 
     const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
@@ -880,11 +890,17 @@ export class TrayEngine {
     this.camera.lookAt(0, 0, 0.1);
   }
 
+  wake() {
+    this.idleSeconds = 0;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   clearBadges() {
     this.labelsLayer.innerHTML = "";
   }
 
   pulseRune(amount = 1.1) {
+    this.wake();
     this.runePulse = Math.max(this.runePulse, amount);
   }
 
@@ -893,6 +909,7 @@ export class TrayEngine {
   }
 
   celebrateBurst() {
+    this.wake();
     this.pulseRune(1.65);
     this.addShake(0.14);
     for (let i = 0; i < 5; i++) {
@@ -902,6 +919,7 @@ export class TrayEngine {
   }
 
   setDicePool(pool) {
+    this.wake();
     this.clearBadges();
     this.diceList.forEach((d) => {
       disposeDynamicDie(d);
@@ -978,6 +996,23 @@ export class TrayEngine {
         if (die.prof.thudWeight >= 0.7 && impact > 5.8) {
           this.addShake(Math.min(0.09, (impact - 4.5) * 0.011 * die.prof.thudWeight));
         }
+        // Метеорит: при первом тяжёлом ударе создаёт гравитационный импульс к себе
+        if (this.rollMode === "ROLL" && die.matKey === "meteor" && impact > 4.2 && !this.meteorPulsesDone.has(die.id)) {
+          this.meteorPulsesDone.add(die.id);
+          for (let k = 0; k < this.diceList.length; k++) {
+            const otherDie = this.diceList[k];
+            if (otherDie.id === die.id) continue;
+            const dx = die.body.position.x - otherDie.body.position.x;
+            const dz = die.body.position.z - otherDie.body.position.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist > 0.65 && dist < 4.0) {
+              const pull = 2.4 / Math.max(0.8, otherDie.prof.mass * 0.45);
+              otherDie.body.velocity.x += (dx / dist) * pull;
+              otherDie.body.velocity.z += (dz / dist) * pull;
+            }
+          }
+          this.spawnSparks(die.body.position, 0xff7028, 12);
+        }
 
         if (impact > 3.2) {
           const contactPt = e.contact.bi.position.vadd(e.contact.ri);
@@ -1000,6 +1035,7 @@ export class TrayEngine {
   }
 
   throwDice(dirX = 0, dirZ = -1, power = 1.0, isAuto = false) {
+    this.wake();
     if (this.diceList.length === 0) return;
     this.audio.unlock();
     this.audio.playThrow(isAuto);
@@ -1009,6 +1045,7 @@ export class TrayEngine {
     this.wallHitCount = 0;
     this.diceHitCount = 0;
     this.wallHitDieIds.clear();
+    this.meteorPulsesDone.clear();
     this.rollNonce += 1;
 
     const clampedPower = Math.max(0.65, Math.min(1.3, power));
@@ -1060,6 +1097,7 @@ export class TrayEngine {
   }
 
   showBadges(results) {
+    this.wake();
     this.clearBadges();
     const rect = this.renderer.domElement.getBoundingClientRect();
     const items = [];
@@ -1115,8 +1153,9 @@ export class TrayEngine {
       const dimTag = r.type === "d36" ? `<span class="hyper-tag">4D</span>` : r.type === "d64" ? `<span class="hyper-tag">5D</span>` : "";
       const critTag = r.isCrit ? `<span class="crit-tag">КРИТ</span>` : "";
       const runeTag = r.inRune ? `<span class="rune-tag">✦</span>` : "";
+      const fxTag = r.fxTag ? `<span class="fx-tag">${r.fxTag}</span>` : "";
 
-      badge.innerHTML = `${dimTag}${critTag}${r.value}${runeTag}`;
+      badge.innerHTML = `${dimTag}${critTag}${r.value}${runeTag}${fxTag}`;
       this.labelsLayer.appendChild(badge);
     });
   }
@@ -1134,7 +1173,7 @@ export class TrayEngine {
         maxVal: res.maxVal,
         isCrit: res.value === res.maxVal,
         isFumble: res.value === 1,
-        inRune: d.matKey === "aether" || dist <= activeRuneRadius,
+        inRune: d.matKey === "aether" || d.matKey === "astral" || dist <= activeRuneRadius,
         wallHit: this.wallHitDieIds.has(d.id),
         position: d.mesh.position.clone()
       };
@@ -1148,15 +1187,40 @@ export class TrayEngine {
 
   _animate(now) {
     requestAnimationFrame(this._animate);
-    const dt = Math.min((now - this.lastTime) / 1000, 0.05);
+    if (document.hidden) return;
+
+    const rawDt = (now - this.lastTime) / 1000;
+    const dt = Math.min(rawDt, 0.05);
     this.lastTime = now;
 
+    // Проверяем, есть ли активные искры или 4D/5D кубы
+    let hasActiveSparks = false;
+    for (let i = 0; i < this.sparkPoolSize; i++) {
+      if (this.sparkSlots[i].active) { hasActiveSparks = true; break; }
+    }
+    let hasHyperDice = false;
+    for (let i = 0; i < this.diceList.length; i++) {
+      if (this.diceList[i].dynamicMeta) { hasHyperDice = true; break; }
+    }
+
+    const activeWork = this.isRolling || hasActiveSparks || this.shakePower > 0.002 || this.runePulse > 0.02;
+
+    if (!activeWork) {
+      this.idleSeconds += dt;
+      // Термо-защита: в покое с 4D/5D рендерим 18 FPS, с обычными кубами — спим после 1.2 сек!
+      const minInterval = hasHyperDice ? 55 : (this.idleSeconds > 1.2 ? 999999 : 66);
+      if (now - this.lastRenderTime < minInterval) return;
+    } else {
+      this.idleSeconds = 0;
+    }
+
+    this.lastRenderTime = now;
     sharedShaderUniforms.uTime.value = now * 0.001;
 
-    this.torchLight.intensity = 7.2 + Math.sin(now * 0.007) * 0.72 + Math.sin(now * 0.019) * 0.32;
-    if (this.runePulse > 0) this.runePulse = Math.max(0, this.runePulse - dt * 1.4);
+    this.torchLight.intensity = 7.0 + Math.sin(now * 0.006) * 0.65;
+    if (this.runePulse > 0) this.runePulse = Math.max(0, this.runePulse - dt * 1.6);
     if (this.floorMat) {
-      this.floorMat.emissiveIntensity = 0.18 + Math.sin(now * 0.002) * 0.05 + this.runePulse * 0.92;
+      this.floorMat.emissiveIntensity = 0.18 + Math.sin(now * 0.002) * 0.04 + this.runePulse * 0.92;
     }
 
     if (this.shakePower > 0.001) {
@@ -1171,22 +1235,24 @@ export class TrayEngine {
       this.camera.position.copy(this.baseCamPos);
     }
 
-    const posAttr = this.dustGeom.attributes.position;
-    const t = now * 0.001;
-    for (let i = 0; i < this.dustCount; i++) {
-      const s = this.dustSeeds[i];
-      if (this.dustRiseSpeed > 0) {
-        s.by += dt * this.dustRiseSpeed * (0.7 + s.speed);
-        if (s.by > 4.6) s.by = 0.35;
+    if (activeWork || this.idleSeconds < 1.2) {
+      const posAttr = this.dustGeom.attributes.position;
+      const t = now * 0.001;
+      for (let i = 0; i < this.dustCount; i++) {
+        const s = this.dustSeeds[i];
+        if (this.dustRiseSpeed > 0) {
+          s.by += dt * this.dustRiseSpeed * (0.7 + s.speed);
+          if (s.by > 4.6) s.by = 0.35;
+        }
+        posAttr.setXYZ(
+          i,
+          s.bx + Math.sin(t * s.speed + s.phase) * 0.25,
+          s.by + Math.cos(t * s.speed * 0.8 + s.phase) * 0.14,
+          s.bz + Math.sin(t * s.speed * 0.6 + s.phase * 1.7) * 0.25
+        );
       }
-      posAttr.setXYZ(
-        i,
-        s.bx + Math.sin(t * s.speed + s.phase) * 0.25,
-        s.by + Math.cos(t * s.speed * 0.8 + s.phase) * 0.14,
-        s.bz + Math.sin(t * s.speed * 0.6 + s.phase * 1.7) * 0.25
-      );
+      posAttr.needsUpdate = true;
     }
-    posAttr.needsUpdate = true;
 
     for (let i = 0; i < this.diceList.length; i++) {
       if (this.diceList[i].dynamicMeta) {
@@ -1195,13 +1261,34 @@ export class TrayEngine {
     }
 
     if (this.isRolling && this.diceList.length > 0) {
-      // Прогрессивное мягкое торможение после 1.5 сек, чтобы ни один кубик никогда не скакал вечно и не замирал в воздухе!
-      if (this.rollElapsed > 1.55) {
-        const extraDamp = Math.min(0.68, (this.rollElapsed - 1.55) * 0.32);
+      this.renderer.shadowMap.needsUpdate = true;
+
+      // Особая физика материалов во время полёта:
+      // 1) Эфир и Астрал получают настоящую лёгкость в первые 0.72 сек полёта, но гарантированно садятся!
+      // 2) Кварц мягко притягивается к центру Круга Силы!
+      for (let i = 0; i < this.diceList.length; i++) {
+        const d = this.diceList[i];
+        const p = d.prof;
+        if (p.airLift > 0 && this.rollElapsed < 0.72 && d.body.position.y > 0.65) {
+          d.body.applyForce(new CANNON.Vec3(0, p.airLift * d.body.mass, 0), d.body.position);
+        }
+        if (p.magnetPull > 0 && this.rollElapsed < 1.2) {
+          const dist = Math.hypot(d.body.position.x, d.body.position.z);
+          if (dist > 0.4 && dist < 3.4) {
+            const fx = (-d.body.position.x / dist) * p.magnetPull * d.body.mass;
+            const fz = (-d.body.position.z / dist) * p.magnetPull * d.body.mass;
+            d.body.applyForce(new CANNON.Vec3(fx, 0, fz), d.body.position);
+          }
+        }
+      }
+
+      // Прогрессивное мягкое торможение после 1.25 сек — быстрый, сочный и чёткий темп без зависаний!
+      if (this.rollElapsed > 1.25) {
+        const extraDamp = Math.min(0.75, (this.rollElapsed - 1.25) * 0.42);
         for (let i = 0; i < this.diceList.length; i++) {
           const d = this.diceList[i];
-          d.body.linearDamping = Math.min(0.75, d.prof.linearDamping + extraDamp);
-          d.body.angularDamping = Math.min(0.80, d.prof.angularDamping + extraDamp);
+          d.body.linearDamping = Math.min(0.82, d.prof.linearDamping + extraDamp);
+          d.body.angularDamping = Math.min(0.85, d.prof.angularDamping + extraDamp);
         }
       }
 
@@ -1212,27 +1299,27 @@ export class TrayEngine {
       for (let i = 0; i < this.diceList.length; i++) {
         const d = this.diceList[i];
         if (d.body.position.y < -0.5) {
-          d.body.position.set(0, 2.2, 0);
+          d.body.position.set(0, 2.0, 0);
           d.body.velocity.set(0, 0, 0);
         }
         d.mesh.position.copy(d.body.position);
         d.mesh.quaternion.copy(d.body.quaternion);
 
-        const grounded = d.body.position.y < 1.15;
-        if (!grounded || d.body.velocity.length() > 0.085 || d.body.angularVelocity.length() > 0.11) {
+        const grounded = d.body.position.y < 1.05;
+        if (!grounded || d.body.velocity.length() > 0.095 || d.body.angularVelocity.length() > 0.12) {
           allSlowAndGrounded = false;
         }
       }
 
-      const maxTimeout = 3.8;
+      const maxTimeout = 3.2;
       if (allSlowAndGrounded || this.rollElapsed > maxTimeout) {
         let nudged = false;
-        if (this.rollElapsed < maxTimeout - 0.6) {
+        if (this.rollElapsed < maxTimeout - 0.55) {
           for (let i = 0; i < this.diceList.length; i++) {
             const d = this.diceList[i];
             const res = readDieValue(d, this.rollNonce);
             if (res.alignment < 0.92) {
-              d.body.velocity.set((Math.random() - 0.5) * 1.4, 1.4, (Math.random() - 0.5) * 1.4);
+              d.body.velocity.set((Math.random() - 0.5) * 1.4, 1.3, (Math.random() - 0.5) * 1.4);
               d.body.angularVelocity.set(3, 3, 3);
               nudged = true;
             }
@@ -1243,18 +1330,18 @@ export class TrayEngine {
           this.settleTimer = 0;
         } else {
           this.settleTimer += dt;
-          if (this.settleTimer > 0.14 || this.rollElapsed > maxTimeout) {
+          if (this.settleTimer > 0.13 || this.rollElapsed > maxTimeout) {
             this.isRolling = false;
             for (let i = 0; i < this.diceList.length; i++) {
               const d = this.diceList[i];
-              // Гарантируем, что ни одна кость не осталась висеть в воздухе
-              if (d.body.position.y > 0.95) {
-                d.body.position.y = 0.58;
+              if (d.body.position.y > 0.92) {
+                d.body.position.y = 0.56;
                 d.mesh.position.copy(d.body.position);
               }
               d.body.velocity.set(0, 0, 0);
               d.body.angularVelocity.set(0, 0, 0);
             }
+            this.renderer.shadowMap.needsUpdate = true;
             const finishedMode = this.rollMode;
             this.rollMode = "IDLE";
             if (finishedMode === "ROLL") {

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { DICE_TYPES, DICE_META, MATERIAL_META } from "./content.js?v=7";
+import { DICE_TYPES, DICE_META, MATERIAL_META } from "./content.js?v=8";
 
 export { DICE_TYPES };
 export const MATERIALS = MATERIAL_META;
@@ -8,64 +8,67 @@ export const MATERIALS = MATERIAL_META;
 // Реальные физические профили веса, отскока, трения и импульса для каждого материала
 export const PHYSICS_PROFILES = {
   wood: {
-    mass: 0.72,
-    restitution: 0.50,
-    friction: 0.30,
-    linearDamping: 0.10,
-    angularDamping: 0.12,
-    throwSpeedMul: 1.24,
-    throwLiftMul: 1.26,
-    spinMul: 1.34,
-    thudWeight: 0.18,
-    buoyancy: 0
+    mass: 0.78, restitution: 0.48, friction: 0.30,
+    linearDamping: 0.12, angularDamping: 0.14,
+    throwSpeedMul: 1.18, throwLiftMul: 1.18, spinMul: 1.25,
+    thudWeight: 0.18, airLift: 0, magnetPull: 0
   },
-  bronze: {
-    mass: 5.2,
-    restitution: 0.14,
-    friction: 0.52,
-    linearDamping: 0.24,
-    angularDamping: 0.28,
-    throwSpeedMul: 0.72,
-    throwLiftMul: 0.62,
-    spinMul: 0.66,
-    thudWeight: 1.0,
-    buoyancy: 0
-  },
-  ruby: {
-    mass: 2.35,
-    restitution: 0.36,
-    friction: 0.28,
-    linearDamping: 0.15,
-    angularDamping: 0.16,
-    throwSpeedMul: 0.96,
-    throwLiftMul: 0.92,
-    spinMul: 1.02,
-    thudWeight: 0.52,
-    buoyancy: 0
+  // Тяжёлая ветка
+  iron: {
+    mass: 3.8, restitution: 0.18, friction: 0.48,
+    linearDamping: 0.22, angularDamping: 0.25,
+    throwSpeedMul: 0.78, throwLiftMul: 0.70, spinMul: 0.72,
+    thudWeight: 0.85, airLift: 0, magnetPull: 0
   },
   obsidian: {
-    mass: 3.55,
-    restitution: 0.21,
-    friction: 0.42,
-    linearDamping: 0.19,
-    angularDamping: 0.22,
-    throwSpeedMul: 0.84,
-    throwLiftMul: 0.78,
-    spinMul: 0.84,
-    thudWeight: 0.82,
-    buoyancy: 0
+    mass: 5.2, restitution: 0.14, friction: 0.50,
+    linearDamping: 0.24, angularDamping: 0.28,
+    throwSpeedMul: 0.72, throwLiftMul: 0.64, spinMul: 0.66,
+    thudWeight: 1.0, airLift: 0, magnetPull: 0
+  },
+  meteor: {
+    mass: 6.4, restitution: 0.10, friction: 0.58,
+    linearDamping: 0.28, angularDamping: 0.30,
+    throwSpeedMul: 0.66, throwLiftMul: 0.56, spinMul: 0.58,
+    thudWeight: 1.15, airLift: 0, magnetPull: 0
+  },
+  // Ювелирная ветка
+  amber: {
+    mass: 1.35, restitution: 0.44, friction: 0.28,
+    linearDamping: 0.14, angularDamping: 0.16,
+    throwSpeedMul: 1.06, throwLiftMul: 1.05, spinMul: 1.12,
+    thudWeight: 0.34, airLift: 0, magnetPull: 0
+  },
+  ruby: {
+    mass: 2.4, restitution: 0.34, friction: 0.28,
+    linearDamping: 0.16, angularDamping: 0.18,
+    throwSpeedMul: 0.94, throwLiftMul: 0.88, spinMul: 0.96,
+    thudWeight: 0.55, airLift: 0, magnetPull: 0
+  },
+  bloodstone: {
+    mass: 3.1, restitution: 0.26, friction: 0.34,
+    linearDamping: 0.18, angularDamping: 0.20,
+    throwSpeedMul: 0.86, throwLiftMul: 0.80, spinMul: 0.86,
+    thudWeight: 0.72, airLift: 0, magnetPull: 0
+  },
+  // Арканная ветка (настоящая лёгкость и прыгучесть без зависаний в воздухе!)
+  quartz: {
+    mass: 1.25, restitution: 0.46, friction: 0.26,
+    linearDamping: 0.13, angularDamping: 0.15,
+    throwSpeedMul: 1.08, throwLiftMul: 1.08, spinMul: 1.16,
+    thudWeight: 0.30, airLift: 0, magnetPull: 11.5
   },
   aether: {
-    mass: 0.92,
-    restitution: 0.44,
-    friction: 0.28,
-    linearDamping: 0.16,
-    angularDamping: 0.19,
-    throwSpeedMul: 1.18,
-    throwLiftMul: 1.12,
-    spinMul: 1.28,
-    thudWeight: 0.22,
-    buoyancy: 0
+    mass: 0.52, restitution: 0.62, friction: 0.20,
+    linearDamping: 0.08, angularDamping: 0.10,
+    throwSpeedMul: 1.32, throwLiftMul: 1.38, spinMul: 1.48,
+    thudWeight: 0.10, airLift: 13.0, magnetPull: 4.5
+  },
+  astral: {
+    mass: 0.46, restitution: 0.66, friction: 0.18,
+    linearDamping: 0.07, angularDamping: 0.09,
+    throwSpeedMul: 1.36, throwLiftMul: 1.42, spinMul: 1.56,
+    thudWeight: 0.08, airLift: 15.0, magnetPull: 6.5
   }
 };
 
@@ -366,24 +369,65 @@ function heightCanvasToNormalTexture(heightCanvas, strength = 2.6) {
   return tex;
 }
 
+let astralShaderMat = null;
+function getAstralShaderMaterial() {
+  if (astralShaderMat) return astralShaderMat;
+  astralShaderMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: sharedShaderUniforms.uTime },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fres = pow(1.0 - ndotv, 2.2);
+
+        float star = pow(abs(sin(dot(vLocalPos, vec3(23.0, 31.0, 19.0)) + uTime * 1.4)), 24.0);
+        float neb = 0.5 + 0.5 * sin(vLocalPos.x * 6.0 + uTime * 1.6) * cos(vLocalPos.z * 6.0 - uTime * 1.2);
+
+        vec3 voidCol = vec3(0.04, 0.015, 0.11);
+        vec3 mag = vec3(0.85, 0.20, 1.45);
+        vec3 cyan = vec3(0.20, 1.05, 1.55);
+
+        vec3 col = mix(voidCol, mix(mag, cyan, neb), 0.35 + fres * 0.85);
+        col += vec3(1.8, 1.5, 2.2) * star * 0.9;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  return astralShaderMat;
+}
+
 function buildProceduralMaps(matKey) {
   const size = 256;
-
   const colorCanvas = document.createElement("canvas");
-  colorCanvas.width = size;
-  colorCanvas.height = size;
+  colorCanvas.width = size; colorCanvas.height = size;
   const ctx = colorCanvas.getContext("2d");
 
   const heightCanvas = document.createElement("canvas");
-  heightCanvas.width = size;
-  heightCanvas.height = size;
+  heightCanvas.width = size; heightCanvas.height = size;
   const hctx = heightCanvas.getContext("2d");
   hctx.fillStyle = "#808080";
   hctx.fillRect(0, 0, size, size);
 
   const roughCanvas = document.createElement("canvas");
-  roughCanvas.width = size;
-  roughCanvas.height = size;
+  roughCanvas.width = size; roughCanvas.height = size;
   const rctx = roughCanvas.getContext("2d");
 
   let emissiveMap = null;
@@ -391,156 +435,107 @@ function buildProceduralMaps(matKey) {
 
   if (matKey === "wood") {
     normalStrength = 2.8;
-    rctx.fillStyle = "#a8a8a8";
-    rctx.fillRect(0, 0, size, size);
-
+    rctx.fillStyle = "#a8a8a8"; rctx.fillRect(0, 0, size, size);
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, "#7f4e28");
-    grad.addColorStop(0.5, "#593317");
-    grad.addColorStop(1, "#744522");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
+    grad.addColorStop(0, "#7f4e28"); grad.addColorStop(0.5, "#593317"); grad.addColorStop(1, "#744522");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
     for (let i = 0; i < 110; i++) {
       const y = (i / 110) * size;
       const dark = i % 2 === 0;
-      const phase = i * 0.63;
-      const amp = 3 + (i % 4) * 1.3;
-
       const trace = (c) => {
-        c.beginPath();
-        c.moveTo(0, y);
-        for (let x = 0; x <= size; x += 24) {
-          c.lineTo(x, y + Math.sin(x * 0.035 + phase) * amp);
-        }
+        c.beginPath(); c.moveTo(0, y);
+        for (let x = 0; x <= size; x += 24) c.lineTo(x, y + Math.sin(x * 0.035 + i * 0.63) * (3 + (i % 4) * 1.3));
         c.stroke();
       };
-
       ctx.strokeStyle = dark ? "rgba(24,10,3,0.44)" : "rgba(165,112,62,0.24)";
-      ctx.lineWidth = 1.2 + (i % 3) * 0.8;
-      trace(ctx);
-
+      ctx.lineWidth = 1.2 + (i % 3) * 0.8; trace(ctx);
       hctx.strokeStyle = dark ? "rgba(55,55,55,0.65)" : "rgba(195,195,195,0.42)";
-      hctx.lineWidth = 1.6;
-      trace(hctx);
-
+      hctx.lineWidth = 1.6; trace(hctx);
       rctx.strokeStyle = dark ? "rgba(225,225,225,0.55)" : "rgba(115,115,115,0.35)";
-      rctx.lineWidth = 1.6;
-      trace(rctx);
+      rctx.lineWidth = 1.6; trace(rctx);
     }
-  } else if (matKey === "bronze") {
-    normalStrength = 2.2;
-    rctx.fillStyle = "#3a3a3a";
-    rctx.fillRect(0, 0, size, size);
-
-    const grad = ctx.createRadialGradient(size * 0.35, size * 0.32, 8, size * 0.5, size * 0.5, size * 0.8);
-    grad.addColorStop(0, "#f2c672");
-    grad.addColorStop(0.52, "#c68b3e");
-    grad.addColorStop(1, "#704618");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    for (let i = 0; i < 420; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const r = 1.5 + Math.random() * 5.5;
-      const dimple = Math.random() > 0.45;
-      ctx.fillStyle = dimple ? "rgba(42,22,5,0.16)" : "rgba(255,240,192,0.12)";
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      hctx.fillStyle = dimple ? "rgba(75,75,75,0.32)" : "rgba(175,175,175,0.26)";
-      hctx.beginPath();
-      hctx.arc(x, y, r, 0, Math.PI * 2);
-      hctx.fill();
-
-      rctx.fillStyle = dimple ? "rgba(118,118,118,0.34)" : "rgba(42,42,42,0.34)";
-      rctx.beginPath();
-      rctx.arc(x, y, r, 0, Math.PI * 2);
-      rctx.fill();
+  } else if (matKey === "iron") {
+    // Кованое тёмное железо с царапинами и стальным блеском
+    normalStrength = 2.4;
+    rctx.fillStyle = "#484848"; rctx.fillRect(0, 0, size, size);
+    const grad = ctx.createRadialGradient(size * 0.35, size * 0.35, 10, size * 0.5, size * 0.5, size * 0.8);
+    grad.addColorStop(0, "#b4bfcc"); grad.addColorStop(0.55, "#788492"); grad.addColorStop(1, "#414a54");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 380; i++) {
+      const x = Math.random() * size, y = Math.random() * size, r = 1.5 + Math.random() * 5;
+      const dimp = Math.random() > 0.5;
+      ctx.fillStyle = dimp ? "rgba(18,24,30,0.18)" : "rgba(230,240,255,0.12)";
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      hctx.fillStyle = dimp ? "rgba(70,70,70,0.34)" : "rgba(180,180,180,0.26)";
+      hctx.beginPath(); hctx.arc(x, y, r, 0, Math.PI * 2); hctx.fill();
     }
-
-    for (let i = 0; i < 160; i++) {
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      const len = 14 + Math.random() * 34;
-      const a = Math.random() * Math.PI;
-      hctx.strokeStyle = "rgba(155,155,155,0.25)";
-      hctx.lineWidth = 0.8;
-      hctx.beginPath();
-      hctx.moveTo(x, y);
-      hctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-      hctx.stroke();
-
-      rctx.strokeStyle = "rgba(95,95,95,0.28)";
-      rctx.lineWidth = 0.8;
-      rctx.beginPath();
-      rctx.moveTo(x, y);
-      rctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-      rctx.stroke();
-    }
-  } else if (matKey === "obsidian") {
+  } else if (matKey === "obsidian" || matKey === "meteor" || matKey === "bloodstone") {
     normalStrength = 3.2;
-    rctx.fillStyle = "#101010";
+    rctx.fillStyle = matKey === "meteor" ? "#565656" : "#141414";
     rctx.fillRect(0, 0, size, size);
 
     const emCanvas = document.createElement("canvas");
-    emCanvas.width = size;
-    emCanvas.height = size;
+    emCanvas.width = size; emCanvas.height = size;
     const ectx = emCanvas.getContext("2d");
-    ectx.fillStyle = "#000000";
-    ectx.fillRect(0, 0, size, size);
+    ectx.fillStyle = "#000000"; ectx.fillRect(0, 0, size, size);
 
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, "#12121d");
-    grad.addColorStop(0.5, "#050509");
-    grad.addColorStop(1, "#11101b");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    for (let i = 0; i < 24; i++) {
-      const cx = Math.random() * size;
-      const cy = Math.random() * size;
-      const r = 18 + Math.random() * 42;
-      hctx.strokeStyle = i % 2 === 0 ? "rgba(150,150,150,0.22)" : "rgba(105,105,105,0.22)";
-      hctx.lineWidth = 4;
-      hctx.beginPath();
-      hctx.arc(cx, cy, r, 0, Math.PI * 1.4);
-      hctx.stroke();
+    if (matKey === "meteor") {
+      grad.addColorStop(0, "#3a2520"); grad.addColorStop(0.5, "#1a1110"); grad.addColorStop(1, "#2f1e1a");
+    } else if (matKey === "bloodstone") {
+      grad.addColorStop(0, "#103b30"); grad.addColorStop(0.5, "#061c17"); grad.addColorStop(1, "#124236");
+    } else {
+      grad.addColorStop(0, "#12121d"); grad.addColorStop(0.5, "#050509"); grad.addColorStop(1, "#11101b");
     }
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
+
+    const veinMain = matKey === "meteor" ? "rgba(255,112,38,0.95)" : matKey === "bloodstone" ? "rgba(225,28,58,0.92)" : "rgba(255,212,96,0.92)";
+    const veinSub  = matKey === "meteor" ? "rgba(255,180,82,0.52)" : matKey === "bloodstone" ? "rgba(255,80,104,0.45)" : "rgba(255,224,140,0.45)";
+    const emMain   = matKey === "meteor" ? "rgba(255,95,25,1.0)" : matKey === "bloodstone" ? "rgba(210,18,45,0.95)" : "rgba(255,184,58,1.0)";
 
     for (let i = 0; i < 11; i++) {
       const pts = [];
-      let x = Math.random() * size;
-      let y = 0;
+      let x = Math.random() * size, y = 0;
       pts.push([x, y]);
-      while (y < size) {
-        x += (Math.random() - 0.5) * 32;
-        y += 14 + Math.random() * 18;
-        pts.push([x, y]);
-      }
-
-      const drawVein = (targetCtx, stroke, width) => {
-        targetCtx.strokeStyle = stroke;
-        targetCtx.lineWidth = width;
-        targetCtx.lineCap = "round";
-        targetCtx.lineJoin = "round";
-        targetCtx.beginPath();
-        pts.forEach(([px, py], idx) => (idx === 0 ? targetCtx.moveTo(px, py) : targetCtx.lineTo(px, py)));
-        targetCtx.stroke();
+      while (y < size) { x += (Math.random() - 0.5) * 32; y += 14 + Math.random() * 18; pts.push([x, y]); }
+      const drawVein = (tc, stroke, width) => {
+        tc.strokeStyle = stroke; tc.lineWidth = width; tc.lineCap = "round"; tc.lineJoin = "round";
+        tc.beginPath();
+        pts.forEach(([px, py], idx) => (idx === 0 ? tc.moveTo(px, py) : tc.lineTo(px, py)));
+        tc.stroke();
       };
-
       const major = i % 2 === 0;
-      drawVein(ctx, major ? "rgba(255, 212, 96, 0.92)" : "rgba(255, 224, 140, 0.45)", major ? 2.2 : 1.0);
-      drawVein(ectx, major ? "rgba(255, 184, 58, 1.0)" : "rgba(215, 130, 32, 0.55)", major ? 2.6 : 1.1);
-      drawVein(hctx, "rgba(235,235,235,0.75)", major ? 2.4 : 1.2);
-      drawVein(rctx, "rgba(75,75,75,0.8)", major ? 2.6 : 1.4);
+      drawVein(ctx, major ? veinMain : veinSub, major ? 2.3 : 1.1);
+      drawVein(ectx, major ? emMain : veinSub, major ? 2.6 : 1.1);
+      drawVein(hctx, "rgba(230,230,230,0.75)", major ? 2.4 : 1.2);
     }
 
     emissiveMap = new THREE.CanvasTexture(emCanvas);
     emissiveMap.colorSpace = THREE.SRGBColorSpace;
     emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  } else if (matKey === "amber") {
+    // Тёплый медовый янтарь с золотыми пузырьками смолы
+    normalStrength = 1.4;
+    rctx.fillStyle = "#181818"; rctx.fillRect(0, 0, size, size);
+    const grad = ctx.createRadialGradient(size * 0.4, size * 0.35, 14, size * 0.5, size * 0.5, size * 0.78);
+    grad.addColorStop(0, "#ffbe3b"); grad.addColorStop(0.55, "#c96a0c"); grad.addColorStop(1, "#662802");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 55; i++) {
+      ctx.fillStyle = Math.random() > 0.4 ? "rgba(255,236,160,0.28)" : "rgba(92,30,2,0.28)";
+      ctx.beginPath(); ctx.arc(Math.random() * size, Math.random() * size, 2 + Math.random() * 8, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (matKey === "quartz") {
+    // Светящийся голубой рунный кварц
+    normalStrength = 1.8;
+    rctx.fillStyle = "#222222"; rctx.fillRect(0, 0, size, size);
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, "#bfe8ff"); grad.addColorStop(0.5, "#6eb5e5"); grad.addColorStop(1, "#3b76a8");
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 30; i++) {
+      ctx.strokeStyle = "rgba(255,255,255,0.24)"; ctx.lineWidth = 1.4;
+      const x = Math.random() * size, y = Math.random() * size;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (Math.random() - 0.5) * 90, y + (Math.random() - 0.5) * 90); ctx.stroke();
+    }
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);
@@ -549,7 +544,6 @@ function buildProceduralMaps(matKey) {
   map.anisotropy = maxAnisotropy;
 
   const normalMap = heightCanvasToNormalTexture(heightCanvas, normalStrength);
-
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
 
@@ -561,58 +555,57 @@ export function getDieMaterial(matKey) {
 
   let mat;
   if (matKey === "ruby") {
-    // Внешняя прозрачная гранёная хрустальная оболочка поверх шейдерного огня самоцвета
-    mat = new THREE.MeshPhysicalMaterial({
-      color: 0xffc8d8,
-      roughness: 0.02,
-      metalness: 0.14,
-      transparent: true,
-      opacity: 0.28,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.01,
-      specularIntensity: 1.0,
-      specularColor: new THREE.Color(0xffffff),
-      envMapIntensity: 2.9,
-      depthWrite: false
-    });
+    mat = getRubyGemShaderMaterial();
   } else if (matKey === "aether") {
     mat = getAetherShaderMaterial();
-  } else if (matKey === "obsidian") {
-    const { map, normalMap, roughnessMap, emissiveMap } = buildProceduralMaps("obsidian");
+  } else if (matKey === "astral") {
+    mat = getAstralShaderMaterial();
+  } else if (matKey === "obsidian" || matKey === "meteor" || matKey === "bloodstone") {
+    const { map, normalMap, roughnessMap, emissiveMap } = buildProceduralMaps(matKey);
+    const emHex = matKey === "meteor" ? 0xff6b24 : matKey === "bloodstone" ? 0xe11d48 : 0xffb440;
     mat = new THREE.MeshPhysicalMaterial({
-      map,
-      normalMap,
+      map, normalMap,
       normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap,
-      roughness: 0.85,
-      metalness: 0.42,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.025,
-      emissive: new THREE.Color(0xffb440),
+      roughness: matKey === "meteor" ? 0.92 : 0.82,
+      metalness: matKey === "meteor" ? 0.65 : 0.40,
+      clearcoat: matKey === "meteor" ? 0.35 : 1.0,
+      clearcoatRoughness: 0.03,
+      emissive: new THREE.Color(emHex),
       emissiveMap,
-      emissiveIntensity: 1.75,
+      emissiveIntensity: matKey === "meteor" ? 1.55 : 1.45,
       envMapIntensity: 1.45
     });
-  } else if (matKey === "bronze") {
-    const { map, normalMap, roughnessMap } = buildProceduralMaps("bronze");
+  } else if (matKey === "iron") {
+    const { map, normalMap, roughnessMap } = buildProceduralMaps("iron");
     mat = new THREE.MeshPhysicalMaterial({
-      map,
-      normalMap,
+      map, normalMap,
       normalScale: new THREE.Vector2(0.45, 0.45),
       roughnessMap,
-      roughness: 0.92,
-      metalness: 0.96,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.14,
-      emissive: new THREE.Color(0x1f1102),
-      emissiveIntensity: 0.12,
-      envMapIntensity: 1.55
+      roughness: 0.88,
+      metalness: 0.94,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.2,
+      envMapIntensity: 1.5
+    });
+  } else if (matKey === "amber" || matKey === "quartz") {
+    const { map, normalMap, roughnessMap } = buildProceduralMaps(matKey);
+    mat = new THREE.MeshPhysicalMaterial({
+      map, normalMap,
+      normalScale: new THREE.Vector2(0.3, 0.3),
+      roughnessMap,
+      roughness: 0.72,
+      metalness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      emissive: new THREE.Color(matKey === "amber" ? 0x5c2400 : 0x0e4472),
+      emissiveIntensity: 0.42,
+      envMapIntensity: 1.65
     });
   } else {
     const { map, normalMap, roughnessMap } = buildProceduralMaps("wood");
     mat = new THREE.MeshPhysicalMaterial({
-      map,
-      normalMap,
+      map, normalMap,
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap,
       roughness: 0.96,

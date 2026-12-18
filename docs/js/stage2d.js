@@ -1,38 +1,42 @@
 export class BattleStage2D {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
+    this.ctx = canvas.getContext("2d", { alpha: false });
     this.w = 360;
-    this.h = 200;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.h = 196;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     this.chapterId = 1;
-    this.monster = { key: "rat", name: "Погребная крыса", color: "#c29b70", isBoss: false };
+    this.monster = { key: "rat", name: "Погребная крыса", color: "#e2b258", isBoss: false };
 
-    // Анимационные состояния монстра и арены
     this.hitFlash = 0;
+    this.hitStop = 0;
+    this.camZoom = 0;
     this.knockback = 0;
     this.lunge = 0;
     this.deathAnim = 0;
     this.spawnAnim = 1;
     this.screenFlash = 0;
-    this.screenFlashColor = "rgba(255,255,255,0.3)";
+    this.screenFlashColor = "rgba(255,255,255,0.35)";
 
     this.particles = [];
     this.slashes = [];
     this.bolts = [];
     this.popups = [];
+    this.bgCache = new Map();
+
     this.ambParticles = [];
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 20; i++) {
       this.ambParticles.push({
         x: Math.random(),
         y: Math.random(),
-        r: 1 + Math.random() * 2.2,
+        r: 1.0 + Math.random() * 2.0,
         spd: 0.04 + Math.random() * 0.14,
         phase: Math.random() * Math.PI * 2
       });
     }
 
+    this.lastFrameDraw = 0;
     this._onResize = this.resize.bind(this);
     window.addEventListener("resize", this._onResize);
     this.resize();
@@ -43,9 +47,16 @@ export class BattleStage2D {
   }
 
   resize() {
-    const rect = this.canvas.parentElement ? this.canvas.parentElement.getBoundingClientRect() : { width: 360, height: 190 };
-    this.w = Math.max(200, Math.round(rect.width));
-    this.h = Math.max(120, Math.round(rect.height));
+    const rect = this.canvas.parentElement
+      ? this.canvas.parentElement.getBoundingClientRect()
+      : { width: 360, height: 196 };
+    const nw = Math.max(200, Math.round(rect.width));
+    const nh = Math.max(120, Math.round(rect.height));
+    if (nw !== this.w || nh !== this.h) {
+      this.w = nw;
+      this.h = nh;
+      this.bgCache.clear();
+    }
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
   }
@@ -62,673 +73,664 @@ export class BattleStage2D {
     }
   }
 
-  triggerHit({ damageText, isCrit = false, isCrush = false, isEcho = false, tag = "" }) {
+  triggerHit({ damageText, isCrit = false, isCrush = false, isEcho = false, isExplode = false, tag = "" }) {
     this.hitFlash = 1.0;
-    this.knockback = isCrit || isCrush ? 18 : 10;
+    this.knockback = isCrit || isCrush || isExplode ? 20 : 11;
+    if (isCrit || isCrush || isExplode) {
+      this.hitStop = 0.045;
+      this.camZoom = isExplode ? 0.10 : 0.075;
+    }
 
     const cx = this.w * 0.5;
-    const cy = this.h * 0.48;
+    const cy = this.h * 0.50;
 
-    // Ударный след (рубящий / дробящий / эхо)
     this.slashes.push({
-      x: cx + (Math.random() - 0.5) * 34,
-      y: cy + (Math.random() - 0.5) * 24,
-      angle: -0.7 + Math.random() * 1.4,
+      x: cx + (Math.random() - 0.5) * 32,
+      y: cy + (Math.random() - 0.5) * 20,
+      angle: -0.75 + Math.random() * 1.5,
       life: 1.0,
-      color: isEcho ? "#c084fc" : isCrit ? "#ffe37d" : isCrush ? "#fb923c" : "#ffffff",
-      radius: isCrit || isCrush ? 56 : 42,
-      isRing: isCrush
+      color: isExplode ? "#ff385c" : isEcho ? "#c084fc" : isCrit ? "#ffe37d" : isCrush ? "#fb923c" : "#f8fafc",
+      radius: isCrit || isCrush || isExplode ? 58 : 44,
+      isRing: isCrush || isExplode
     });
 
-    const pCount = isCrit || isCrush ? 18 : 10;
-    const pCol = isEcho ? "#d8b4fe" : isCrit ? "#fde047" : isCrush ? "#fb923c" : "#f8fafc";
+    const pCount = isCrit || isCrush || isExplode ? 16 : 9;
+    const pCol = isExplode ? "#ff4d6d" : isEcho ? "#d8b4fe" : isCrit ? "#fde047" : isCrush ? "#fb923c" : "#e2e8f0";
     for (let i = 0; i < pCount; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 60 + Math.random() * 170;
+      const spd = 65 + Math.random() * 175;
       this.particles.push({
         x: cx, y: cy,
         vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 40,
-        r: 2 + Math.random() * 3,
+        vy: Math.sin(a) * spd - 45,
+        r: 2 + Math.random() * 2.8,
         color: pCol,
-        life: 0.45 + Math.random() * 0.35,
-        maxLife: 0.8,
-        gravity: 260,
+        life: 0.42 + Math.random() * 0.32,
+        maxLife: 0.74,
+        gravity: 270,
         coin: false
       });
     }
 
     this.popups.push({
-      x: cx + (Math.random() - 0.5) * 54,
+      x: cx + (Math.random() - 0.5) * 56,
       y: cy - 18,
       text: damageText,
       sub: tag,
-      color: isEcho ? "#e9d5ff" : isCrit ? "#ffe478" : isCrush ? "#fdba74" : "#ffffff",
-      size: isCrit || isCrush ? 21 : 17,
+      color: isExplode ? "#ff7a94" : isEcho ? "#e9d5ff" : isCrit ? "#ffe478" : isCrush ? "#fdba74" : "#ffffff",
+      size: isCrit || isCrush || isExplode ? 22 : 17,
       life: 1.0
     });
   }
 
   triggerLightning(damageText) {
     this.hitFlash = 1.0;
-    this.knockback = 20;
-    this.screenFlash = 0.7;
-    this.screenFlashColor = "rgba(104, 224, 255, 0.38)";
+    this.hitStop = 0.05;
+    this.camZoom = 0.09;
+    this.knockback = 22;
+    this.screenFlash = 0.65;
+    this.screenFlashColor = "rgba(104, 224, 255, 0.34)";
 
     const cx = this.w * 0.5;
     const cy = this.h * 0.48;
-    const pts = [{ x: cx + (Math.random() - 0.5) * 40, y: 0 }];
-    const steps = 6;
-    for (let i = 1; i < steps; i++) {
-      pts.push({
-        x: cx + (Math.random() - 0.5) * 44,
-        y: (cy * i) / steps
-      });
+    const pts = [{ x: cx + (Math.random() - 0.5) * 36, y: 0 }];
+    for (let i = 1; i < 6; i++) {
+      pts.push({ x: cx + (Math.random() - 0.5) * 44, y: (cy * i) / 6 });
     }
     pts.push({ x: cx, y: cy });
     this.bolts.push({ pts, life: 1.0 });
 
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 18; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = 80 + Math.random() * 190;
+      const spd = 80 + Math.random() * 180;
       this.particles.push({
         x: cx, y: cy,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 30,
-        r: 2 + Math.random() * 2.5,
+        vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 30,
+        r: 2 + Math.random() * 2.4,
         color: i % 2 ? "#7dd3fc" : "#ffffff",
-        life: 0.45 + Math.random() * 0.3,
-        maxLife: 0.75,
-        gravity: 160,
-        coin: false
+        life: 0.42 + Math.random() * 0.28, maxLife: 0.7,
+        gravity: 160, coin: false
       });
     }
 
     this.popups.push({
-      x: cx,
-      y: cy - 30,
-      text: `⚡ ${damageText}`,
-      sub: "МОЛНИЯ АРХИМАГА",
-      color: "#7dd3fc",
-      size: 20,
-      life: 1.15
+      x: cx, y: cy - 30,
+      text: `⚡ ${damageText}`, sub: "МОЛНИЯ",
+      color: "#7dd3fc", size: 21, life: 1.1
     });
   }
 
-  triggerGoldBurst(goldText, count = 10) {
+  triggerGoldBurst(goldText, count = 9) {
     const cx = this.w * 0.5;
-    const cy = this.h * 0.50;
+    const cy = this.h * 0.52;
     for (let i = 0; i < count; i++) {
       const a = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
-      const spd = 75 + Math.random() * 145;
+      const spd = 75 + Math.random() * 140;
       this.particles.push({
-        x: cx + (Math.random() - 0.5) * 24,
-        y: cy,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd - 50,
-        r: 4.5,
-        color: "#facc15",
-        life: 0.75 + Math.random() * 0.35,
-        maxLife: 1.1,
-        gravity: 340,
-        coin: true
+        x: cx + (Math.random() - 0.5) * 24, y: cy,
+        vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 50,
+        r: 4.2, color: "#facc15",
+        life: 0.70 + Math.random() * 0.35, maxLife: 1.05,
+        gravity: 340, coin: true
       });
     }
     if (goldText) {
       this.popups.push({
-        x: cx + (Math.random() - 0.5) * 40,
-        y: cy - 8,
-        text: goldText,
-        sub: "",
-        color: "#fde047",
-        size: 15,
-        life: 1.05
+        x: cx + (Math.random() - 0.5) * 42, y: cy - 8,
+        text: goldText, sub: "",
+        color: "#fde047", size: 15, life: 1.05
       });
     }
   }
 
   triggerKill(goldText) {
     this.deathAnim = 1.0;
-    this.triggerGoldBurst(goldText, this.monster && this.monster.isBoss ? 24 : 13);
+    this.camZoom = 0.06;
+    this.triggerGoldBurst(goldText, this.monster && this.monster.isBoss ? 20 : 11);
   }
 
   triggerBossAttack() {
     this.lunge = 1.0;
+    this.camZoom = 0.11;
     this.screenFlash = 0.85;
-    this.screenFlashColor = "rgba(239, 68, 68, 0.44)";
+    this.screenFlashColor = "rgba(210, 28, 38, 0.44)";
   }
 
-  // --- ОТРИСОВКА ФОНОВ 6 ГЛАВ ---
-  _drawBackground(ctx, t) {
+  // --- ПРЕДРЕНДЕР ГРАФИЧНЫХ ГОТИЧЕСКИХ ФОНОВ (DARKEST DUNGEON STYLE) ---
+  _getStaticBackdrop(ch) {
+    if (this.bgCache.has(ch)) return this.bgCache.get(ch);
+
+    const off = document.createElement("canvas");
+    off.width = Math.round(this.w * this.dpr);
+    off.height = Math.round(this.h * this.dpr);
+    const ctx = off.getContext("2d");
+    ctx.scale(this.dpr, this.dpr);
+
     const w = this.w, h = this.h;
-    const ch = this.chapterId;
+    const floorY = h * 0.79;
+
+    // 1. Драматичный тёмный градиент неба/стен с контрастной подсветкой за врагом
+    const themes = {
+      1: { top: "#0b0806", mid: "#28190e", bot: "#090604", rim: "rgba(235, 152, 54, 0.28)", ink: "#050403" },
+      2: { top: "#050a10", mid: "#112536", bot: "#04070b", rim: "rgba(64, 188, 240, 0.25)", ink: "#03060a" },
+      3: { top: "#0c0503", mid: "#361409", bot: "#0a0403", rim: "rgba(255, 102, 24, 0.34)", ink: "#070302" },
+      4: { top: "#0e0406", mid: "#380d12", bot: "#0b0304", rim: "rgba(238, 52, 52, 0.34)", ink: "#080203" },
+      5: { top: "#070512", mid: "#201342", bot: "#05030d", rim: "rgba(156, 114, 250, 0.30)", ink: "#04030a" },
+      6: { top: "#04020a", mid: "#280f42", bot: "#030108", rim: "rgba(220, 96, 248, 0.34)", ink: "#020105" }
+    };
+    const th = themes[ch] || themes[1];
+
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, th.top);
+    bg.addColorStop(0.58, th.mid);
+    bg.addColorStop(1, th.bot);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Контровой луч позади центра арены (выделяет силуэт врага!)
+    const rim = ctx.createRadialGradient(w * 0.5, h * 0.50, 12, w * 0.5, h * 0.50, w * 0.42);
+    rim.addColorStop(0, th.rim);
+    rim.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rim;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Архитектура локации (резкие тушевые силуэты)
+    ctx.fillStyle = th.ink;
+    ctx.strokeStyle = "rgba(255, 224, 175, 0.12)";
+    ctx.lineWidth = 1.5;
 
     if (ch === 1) {
-      // Глава I: Погреб таверны (тёплая каменная арка, бочки, раскачивающийся фонарь)
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#1c130d");
-      g.addColorStop(0.7, "#2a1b12");
-      g.addColorStop(1, "#120c08");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-
-      // Каменная арка на заднем плане
-      ctx.strokeStyle = "rgba(130, 92, 58, 0.22)";
-      ctx.lineWidth = 10;
+      // Погреб таверны: каменная кладка, массивные дубовые балки, винные бочки и железная решётка
+      for (let row = 0; row < 6; row++) {
+        const y = row * 24;
+        ctx.strokeStyle = "rgba(0,0,0,0.45)";
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        for (let col = 0; col < 8; col++) {
+          const x = col * 52 + (row % 2 ? 26 : 0);
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 24); ctx.stroke();
+        }
+      }
+      // Массивная арка сзади
+      ctx.fillStyle = "rgba(6, 4, 3, 0.72)";
       ctx.beginPath();
-      ctx.arc(w * 0.5, h * 0.76, w * 0.34, Math.PI, 0);
-      ctx.stroke();
-
-      // Бочки по бокам
-      const drawBarrel = (bx, by, bw, bh) => {
-        ctx.fillStyle = "#3a2213";
-        ctx.strokeStyle = "#1b0e07";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(bx, by, bw, bh, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.strokeStyle = "#6b543a";
-        ctx.beginPath();
-        ctx.moveTo(bx - bw * 0.9, by - bh * 0.35); ctx.lineTo(bx + bw * 0.9, by - bh * 0.35);
-        ctx.moveTo(bx - bw * 0.9, by + bh * 0.35); ctx.lineTo(bx + bw * 0.9, by + bh * 0.35);
-        ctx.stroke();
-      };
-      drawBarrel(w * 0.12, h * 0.66, 26, 36);
-      drawBarrel(w * 0.88, h * 0.68, 28, 38);
-
-      // Качающийся фонарь сверху
-      const swing = Math.sin(t * 1.6) * 0.08;
-      const lx = w * 0.24 + Math.sin(swing) * 28;
-      const ly = 34;
-      ctx.strokeStyle = "#6e563c";
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(w * 0.24, 0); ctx.lineTo(lx, ly); ctx.stroke();
-
-      const flick = 0.85 + Math.sin(t * 9) * 0.08 + Math.sin(t * 17) * 0.05;
-      const lg = ctx.createRadialGradient(lx, ly + 8, 2, lx, ly + 8, 95 * flick);
-      lg.addColorStop(0, "rgba(255, 210, 110, 0.55)");
-      lg.addColorStop(0.4, "rgba(255, 145, 48, 0.16)");
-      lg.addColorStop(1, "rgba(255, 120, 30, 0)");
-      ctx.fillStyle = lg;
-      ctx.beginPath(); ctx.arc(lx, ly + 8, 95 * flick, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#ffe49c";
-      ctx.fillRect(lx - 4, ly, 8, 11);
+      ctx.rect(0, 0, w, floorY);
+      ctx.arc(w * 0.5, floorY, w * 0.36, Math.PI, 0, false);
+      ctx.fill("evenodd");
+      // Деревянные балки по краям и бочки-силуэты
+      ctx.fillStyle = th.ink;
+      ctx.fillRect(0, 0, 24, h);
+      ctx.fillRect(w - 24, 0, 24, h);
+      ctx.beginPath(); ctx.ellipse(34, floorY - 22, 22, 30, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(w - 34, floorY - 24, 24, 32, 0, 0, Math.PI * 2); ctx.fill();
     } else if (ch === 2) {
-      // Глава II: Забытые Катакомбы (готические колонны, голубые жаровни, туман)
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#081018");
-      g.addColorStop(0.65, "#10202e");
-      g.addColorStop(1, "#070c12");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-
-      // Стрельчатые арки склепа
-      ctx.fillStyle = "#0b1520";
+      // Катакомбы: стрельчатые готические арки, решётка склепа, ниши с черепами
+      ctx.fillStyle = "rgba(4, 7, 11, 0.82)";
       [0.14, 0.86].forEach((px) => {
-        ctx.fillRect(w * px - 16, 0, 32, h * 0.82);
-        // Жаровни душ
-        const bx = w * px + (px < 0.5 ? 24 : -24);
-        const by = h * 0.44;
-        const glow = ctx.createRadialGradient(bx, by, 2, bx, by, 62);
-        glow.addColorStop(0, "rgba(88, 214, 255, 0.5)");
-        glow.addColorStop(1, "rgba(56, 189, 248, 0)");
-        ctx.fillStyle = glow;
-        ctx.beginPath(); ctx.arc(bx, by, 62, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#bae6fd";
-        ctx.beginPath(); ctx.arc(bx, by, 4 + Math.sin(t * 6 + px) * 1.2, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#0b1520";
+        ctx.fillRect(w * px - 18, 0, 36, floorY);
+        ctx.strokeStyle = "rgba(110, 200, 240, 0.16)";
+        ctx.strokeRect(w * px - 18, 0, 36, floorY);
       });
-    } else if (ch === 3) {
-      // Глава III: Кузня Глубин (пылающий горн в центре, цепи, угли)
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#140906");
-      g.addColorStop(0.65, "#2b130b");
-      g.addColorStop(1, "#120705");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-
-      // Огненная арка горна позади врага
-      const pulse = 0.88 + Math.sin(t * 3.5) * 0.12;
-      const fg = ctx.createRadialGradient(w * 0.5, h * 0.58, 12, w * 0.5, h * 0.58, w * 0.42 * pulse);
-      fg.addColorStop(0, "rgba(255, 160, 48, 0.52)");
-      fg.addColorStop(0.45, "rgba(234, 88, 12, 0.22)");
-      fg.addColorStop(1, "rgba(180, 30, 0, 0)");
-      ctx.fillStyle = fg;
-      ctx.fillRect(0, 0, w, h);
-
-      // Висящие цепи
-      ctx.strokeStyle = "rgba(120, 88, 72, 0.35)";
+      // Готическая решётка на заднем плане
+      ctx.strokeStyle = "rgba(5, 10, 16, 0.7)";
       ctx.lineWidth = 3;
-      ctx.setLineDash([6, 4]);
-      [0.16, 0.84].forEach((cx, i) => {
-        const sw = Math.sin(t * 1.4 + i) * 6;
-        ctx.beginPath(); ctx.moveTo(w * cx, 0); ctx.lineTo(w * cx + sw, h * 0.52); ctx.stroke();
-      });
-      ctx.setLineDash([]);
+      for (let x = w * 0.26; x <= w * 0.74; x += 22) {
+        ctx.beginPath(); ctx.moveTo(x, 12); ctx.lineTo(x, floorY); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.moveTo(w * 0.24, floorY * 0.45); ctx.lineTo(w * 0.76, floorY * 0.45); ctx.stroke();
+    } else if (ch === 3) {
+      // Кузня Глубин: гигантская наковальня-арка, зубчатые шестерни, цепи
+      ctx.fillStyle = th.ink;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(w, 0); ctx.lineTo(w, floorY); ctx.lineTo(w * 0.82, floorY);
+      ctx.lineTo(w * 0.75, 22); ctx.lineTo(w * 0.25, 22); ctx.lineTo(w * 0.18, floorY); ctx.lineTo(0, floorY);
+      ctx.closePath(); ctx.fill();
+      // Зубчатое колесо за горном
+      ctx.strokeStyle = "rgba(255, 130, 50, 0.16)";
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(w * 0.5, floorY * 0.62, 54, 0, Math.PI * 2); ctx.stroke();
     } else if (ch === 4) {
-      // Глава IV: Чертоги Пепла (сталактиты, лава, горы золота)
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#140608");
-      g.addColorStop(0.6, "#2c0d10");
-      g.addColorStop(1, "#1a0707");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-
-      // Лавовое зарево снизу
-      const lava = ctx.createLinearGradient(0, h * 0.55, 0, h);
-      lava.addColorStop(0, "rgba(239, 68, 68, 0)");
-      lava.addColorStop(1, "rgba(255, 92, 24, 0.36)");
-      ctx.fillStyle = lava;
-      ctx.fillRect(0, h * 0.55, w, h * 0.45);
-
-      // Сталактиты сверху
-      ctx.fillStyle = "#0e0506";
-      for (let i = 0; i < 9; i++) {
-        const sx = (i / 8) * w;
-        const sh = 18 + (i % 3) * 14;
-        ctx.beginPath(); ctx.moveTo(sx - 18, 0); ctx.lineTo(sx + 18, 0); ctx.lineTo(sx, sh); ctx.closePath(); ctx.fill();
+      // Чертоги Пепла: острые зубцы сталактитов, силуэты гор золота и трещины лавы
+      ctx.fillStyle = th.ink;
+      for (let i = 0; i < 11; i++) {
+        const sx = (i / 10) * w;
+        const sh = 18 + ((i * 19) % 28);
+        ctx.beginPath(); ctx.moveTo(sx - 20, 0); ctx.lineTo(sx + 20, 0); ctx.lineTo(sx, sh); ctx.closePath(); ctx.fill();
       }
-
-      // Холмы золота по бокам
-      ctx.fillStyle = "rgba(217, 158, 36, 0.32)";
-      ctx.beginPath(); ctx.arc(w * 0.14, h * 0.84, 52, Math.PI, 0); ctx.fill();
-      ctx.beginPath(); ctx.arc(w * 0.86, h * 0.86, 58, Math.PI, 0); ctx.fill();
+      // Золотые холмы в темноте
+      ctx.fillStyle = "#1c0e06";
+      ctx.beginPath(); ctx.moveTo(0, floorY); ctx.quadraticCurveTo(w * 0.18, floorY - 52, w * 0.35, floorY); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(w, floorY); ctx.quadraticCurveTo(w * 0.82, floorY - 56, w * 0.64, floorY); ctx.fill();
+      ctx.strokeStyle = "rgba(245, 185, 52, 0.25)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(4, floorY - 2); ctx.quadraticCurveTo(w * 0.18, floorY - 50, w * 0.34, floorY - 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(w - 4, floorY - 2); ctx.quadraticCurveTo(w * 0.82, floorY - 54, w * 0.65, floorY - 2); ctx.stroke();
     } else if (ch === 5) {
-      // Глава V: Перевёрнутая Башня (вращающийся магический витраж-роза и колонны сверху)
-      const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#0b081c");
-      g.addColorStop(0.65, "#1b123b");
-      g.addColorStop(1, "#090616");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.save();
-      ctx.translate(w * 0.5, h * 0.46);
-      ctx.rotate(t * 0.14);
-      ctx.strokeStyle = "rgba(167, 139, 250, 0.22)";
-      ctx.lineWidth = 2;
-      [62, 46, 28].forEach((r) => { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke(); });
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 62, Math.sin(a) * 62); ctx.stroke();
+      // Перевёрнутая Башня: книжные полки вверх ногами, огромные стрельчатые витражи
+      ctx.fillStyle = th.ink;
+      ctx.fillRect(0, 0, 32, h); ctx.fillRect(w - 32, 0, 32, h);
+      // Полки на потолке (перевёрнутые колонны)
+      for (let x = 44; x < w - 44; x += 48) {
+        ctx.fillRect(x, 0, 12, 34 + (x % 24));
       }
-      ctx.restore();
+      ctx.strokeStyle = "rgba(167, 139, 250, 0.20)";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(w * 0.5, floorY * 0.58, 60, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(w * 0.5, floorY * 0.58, 42, 0, Math.PI * 2); ctx.stroke();
     } else {
-      // Глава VI: Стол Архитектора (космос, туманность, разлом реальности)
-      const g = ctx.createRadialGradient(w * 0.5, h * 0.45, 10, w * 0.5, h * 0.45, w * 0.65);
-      g.addColorStop(0, "#2b1052");
-      g.addColorStop(0.55, "#110724");
-      g.addColorStop(1, "#05020c");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
-
-      // Вращающиеся астральные многогранники на фоне
-      ctx.save();
-      ctx.translate(w * 0.5, h * 0.46);
-      ctx.rotate(-t * 0.22);
-      ctx.strokeStyle = "rgba(104, 232, 255, 0.22)";
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(-52, -52, 104, 104);
-      ctx.rotate(Math.PI / 4 + t * 0.4);
-      ctx.strokeStyle = "rgba(232, 121, 249, 0.26)";
-      ctx.strokeRect(-42, -42, 84, 84);
-      ctx.restore();
+      // Глава VI: За Ширмой Мастера — разорванный картон ширмы, тетрадная сетка и бездна!
+      ctx.strokeStyle = "rgba(180, 130, 255, 0.12)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 20) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, floorY); ctx.stroke(); }
+      for (let y = 0; y < floorY; y += 20) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+      // Рваные края проломленной ширмы Мастера по бокам
+      ctx.fillStyle = "#0b0714";
+      ctx.strokeStyle = "rgba(224, 180, 78, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(48, 0); ctx.lineTo(28, h * 0.25); ctx.lineTo(54, h * 0.5);
+      ctx.lineTo(26, h * 0.78); ctx.lineTo(44, h); ctx.lineTo(0, h); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(w, 0); ctx.lineTo(w - 48, 0); ctx.lineTo(w - 28, h * 0.28); ctx.lineTo(w - 54, h * 0.54);
+      ctx.lineTo(w - 24, h * 0.80); ctx.lineTo(w - 44, h); ctx.lineTo(w, h); ctx.closePath();
+      ctx.fill(); ctx.stroke();
     }
 
-    // Пол арены (горизонт)
-    const floorY = h * 0.78;
-    const fg = ctx.createLinearGradient(0, floorY, 0, h);
-    fg.addColorStop(0, "rgba(0, 0, 0, 0.25)");
-    fg.addColorStop(1, "rgba(0, 0, 0, 0.78)");
-    ctx.fillStyle = fg;
-    ctx.fillRect(0, floorY, w, h - floorY);
-    ctx.strokeStyle = "rgba(255, 224, 150, 0.14)";
+    // 3. Гравюрная тушевая штриховка (фирменный приём Darkest Dungeon!)
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.28)";
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(w, floorY); ctx.stroke();
-
-    // Фоновые атмосферные частицы
-    const pCol = ch === 3 || ch === 4 ? "255,140,60" : ch === 2 ? "110,224,255" : ch >= 5 ? "210,160,255" : "255,220,145";
-    for (let i = 0; i < this.ambParticles.length; i++) {
-      const p = this.ambParticles[i];
-      p.y -= p.spd * 0.008 * (ch === 3 || ch === 4 ? 2.4 : 1);
-      if (p.y < -0.05) { p.y = 1.05; p.x = Math.random(); }
-      const px = p.x * w + Math.sin(t * 1.4 + p.phase) * 10;
-      const py = p.y * h;
-      ctx.fillStyle = `rgba(${pCol}, ${0.22 + 0.25 * Math.sin(t * 3 + p.phase)})`;
+    for (let i = -h; i < w; i += 11) {
       ctx.beginPath();
-      ctx.arc(px, py, p.r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + 34, 48);
+      ctx.stroke();
+    }
+
+    // 4. Пол арены и каменные плиты перспективы
+    ctx.fillStyle = th.ink;
+    ctx.fillRect(0, floorY, w, h - floorY);
+    ctx.strokeStyle = "rgba(255, 224, 165, 0.18)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(w, floorY); ctx.stroke();
+    for (let i = -3; i <= 3; i++) {
+      ctx.strokeStyle = "rgba(255, 224, 165, 0.08)";
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5 + i * 32, floorY);
+      ctx.lineTo(w * 0.5 + i * 76, h);
+      ctx.stroke();
+    }
+
+    // 5. Глубокая готическая виньетка по краям
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, w * 0.24, w * 0.5, h * 0.5, w * 0.68);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.72)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+
+    this.bgCache.set(ch, off);
+    return off;
+  }
+
+  // Дешёвая отрисовка светящихся глаз БЕЗ shadowBlur (в 10 раз быстрее на телефоне)
+  _drawGlowEye(ctx, x, y, col, r = 3.2) {
+    const g = ctx.createRadialGradient(x, y, 0.5, x, y, r * 3.4);
+    g.addColorStop(0, col);
+    g.addColorStop(0.35, col);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r * 3.4, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Готическая штриховка по телу монстра (добавляет фактуру комикса/гравюры)
+  _drawInkHatch(ctx, x1, y1, x2, y2, count = 4) {
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
+    ctx.lineWidth = 1.6;
+    for (let i = 0; i < count; i++) {
+      const f = i / Math.max(1, count - 1);
+      const sx = x1 + (x2 - x1) * f;
+      const sy = y1 + (y2 - y1) * f;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - 6, sy + 9); ctx.stroke();
     }
   }
 
-  // --- КРУПНЫЕ АНИМИРОВАННЫЕ 2D МОДЕЛИ ВСЕХ МОНСТРОВ И БОССОВ ---
   _drawMonster(ctx, t) {
     const m = this.monster;
     if (!m) return;
 
-    const cx = this.w * 0.5 + (Math.random() - 0.5) * (this.hitFlash * 8);
-    const baseY = this.h * 0.72;
-    const breath = Math.sin(t * 3.2);
-    const bob = breath * 3.5;
+    const cx = this.w * 0.5 + (Math.random() - 0.5) * (this.hitFlash * 9);
+    const baseY = this.h * 0.77;
+    const breath = Math.sin(t * 3.1);
+    const bob = breath * 3.0;
 
-    // Тень под монстром
-    const shadowScale = (m.isBoss ? 1.35 : 1.0) * (1 - this.deathAnim * 0.7);
-    ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
+    // Густая чёрная тень под врагом
+    const shadowScale = (m.isBoss ? 1.4 : 1.05) * (1 - this.deathAnim * 0.7);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
     ctx.beginPath();
-    ctx.ellipse(cx, baseY + 6, 38 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, baseY + 4, 42 * shadowScale, 9 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Аура босса
+    // Зловещая аура босса
     if (m.isBoss && this.deathAnim <= 0.1) {
-      const aura = ctx.createRadialGradient(cx, baseY - 40, 8, cx, baseY - 40, 68 + breath * 6);
-      aura.addColorStop(0, `${m.color}44`);
+      const aura = ctx.createRadialGradient(cx, baseY - 40, 10, cx, baseY - 40, 74 + breath * 6);
+      aura.addColorStop(0, `${m.color}42`);
       aura.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(cx, baseY - 40, 72, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, baseY - 40, 78, 0, Math.PI * 2); ctx.fill();
     }
 
     ctx.save();
     const spawnScale = 1 - this.spawnAnim * 0.35;
     const lungeScale = 1 + Math.sin(this.lunge * Math.PI) * 0.32;
     const deathScale = 1 - this.deathAnim * 0.45;
-    const totalScale = (m.isBoss ? 1.16 : 0.98) * spawnScale * lungeScale * deathScale;
+    const totalScale = (m.isBoss ? 1.18 : 1.0) * spawnScale * lungeScale * deathScale;
 
-    ctx.translate(cx, baseY - 38 + bob - this.knockback * 0.55 + Math.sin(this.lunge * Math.PI) * 18);
+    ctx.translate(cx, baseY - 40 + bob - this.knockback * 0.55 + Math.sin(this.lunge * Math.PI) * 18);
     ctx.scale(totalScale * (1 + breath * 0.025), totalScale * (1 - breath * 0.025));
     ctx.globalAlpha = Math.max(0, 1 - this.deathAnim);
 
-    this._drawRigByKey(ctx, m.key, m.color, t, m.isBoss);
+    this._drawGothicRig(ctx, m.key, m.color, t, m.isBoss);
 
-    // Белая вспышка при попадании
-    if (this.hitFlash > 0.08) {
-      ctx.globalCompositeOperation = "source-atop";
-      ctx.fillStyle = `rgba(255, 255, 255, ${this.hitFlash * 0.75})`;
-      ctx.fillRect(-90, -90, 180, 180);
+    // Резкая комиксная вспышка при ударе
+    if (this.hitFlash > 0.12) {
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = `rgba(255, 220, 180, ${this.hitFlash * 0.45})`;
+      ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   }
 
-  _drawRigByKey(ctx, key, accent, t, isBoss) {
-    const flap = Math.sin(t * 7.5);
+  _drawGothicRig(ctx, key, accent, t, isBoss) {
     const sway = Math.sin(t * 2.8);
+    const flap = Math.sin(t * 7.2);
+    const ink = "#0b090e";
 
-    // Универсальная хелпер-функция светящихся глаз
-    const eyes = (x1, y1, x2, y2, col, r = 3.2) => {
-      ctx.fillStyle = col;
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 8;
-      ctx.beginPath(); ctx.arc(x1, y1, r, 0, Math.PI * 2); ctx.arc(x2, y2, r, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
-    };
+    ctx.lineJoin = "miter";
+    ctx.lineCap = "round";
 
     if (key === "rat" || key === "boss_rat") {
-      // Хвост
-      ctx.strokeStyle = "#b07368"; ctx.lineWidth = 4; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(22, 16); ctx.quadraticCurveTo(44, 12 + sway * 10, 38, -14 + sway * 6); ctx.stroke();
-      // Тело и голова
-      ctx.fillStyle = key === "boss_rat" ? "#452414" : "#564033";
-      ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(0, 10, 28, 20, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Уши
-      ctx.beginPath(); ctx.arc(-18, -12 + sway * 2, 10, 0, Math.PI * 2); ctx.arc(16, -12 - sway * 2, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#9d5a52";
-      ctx.beginPath(); ctx.arc(-18, -12 + sway * 2, 5, 0, Math.PI * 2); ctx.arc(16, -12 - sway * 2, 5, 0, Math.PI * 2); ctx.fill();
-      // Морда
-      ctx.fillStyle = key === "boss_rat" ? "#5a321c" : "#6b5243";
-      ctx.beginPath(); ctx.ellipse(0, 2, 20, 15, 0, 0, Math.PI * 2); ctx.fill();
-      eyes(-8, -2, 8, -2, "#ff3030", key === "boss_rat" ? 4 : 3);
-      // Зубы и нос
-      ctx.fillStyle = "#f4a4a4"; ctx.beginPath(); ctx.arc(0, 6, 3.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#fef9c3"; ctx.fillRect(-5, 10, 4, 6); ctx.fillRect(1, 10, 4, 6);
+      // Хвост-кнут
+      ctx.strokeStyle = "#5c3430"; ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(22, 18); ctx.quadraticCurveTo(46, 10 + sway * 10, 40, -18 + sway * 6); ctx.stroke();
+      // Взъерошенная спина в чёрной туши с острым контурным светом
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-30, 22); ctx.lineTo(-28, -4); ctx.lineTo(-18, -16); ctx.lineTo(-8, -8);
+      ctx.lineTo(0, -18); ctx.lineTo(10, -8); ctx.lineTo(22, -16); ctx.lineTo(30, 6); ctx.lineTo(26, 24);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Внутренняя цветная полутень (chiaroscuro)
+      ctx.fillStyle = key === "boss_rat" ? "#3b1c10" : "#2e221b";
+      ctx.beginPath(); ctx.ellipse(-2, 4, 18, 12, -0.1, 0, Math.PI * 2); ctx.fill();
+      this._drawInkHatch(ctx, -10, 4, 12, 8, 4);
+      // Хищные глаза и клыки
+      this._drawGlowEye(ctx, -8, -1, "#ff2a2a", key === "boss_rat" ? 3.8 : 2.8);
+      this._drawGlowEye(ctx, 8, -1, "#ff2a2a", key === "boss_rat" ? 3.8 : 2.8);
+      ctx.fillStyle = "#f5ebd6";
+      ctx.beginPath(); ctx.moveTo(-6, 10); ctx.lineTo(-3, 19); ctx.lineTo(0, 10); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(2, 10); ctx.lineTo(5, 19); ctx.lineTo(8, 10); ctx.fill();
       if (key === "boss_rat") {
-        // Корона Короля Крыс
-        ctx.fillStyle = "#f59e0b"; ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(-10, -28); ctx.lineTo(-3, -19); ctx.lineTo(0, -32); ctx.lineTo(3, -19); ctx.lineTo(10, -28); ctx.lineTo(14, -14); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#c78818"; ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-14, -15); ctx.lineTo(-12, -31); ctx.lineTo(-4, -20); ctx.lineTo(0, -34);
+        ctx.lineTo(4, -20); ctx.lineTo(12, -31); ctx.lineTo(14, -15); ctx.closePath();
+        ctx.fill(); ctx.stroke();
       }
       return;
     }
 
     if (key === "slime") {
-      const sq = Math.sin(t * 4.5) * 4;
-      ctx.fillStyle = "rgba(22, 163, 74, 0.82)";
-      ctx.strokeStyle = "#86efac"; ctx.lineWidth = 2.4;
+      const sq = Math.sin(t * 4.4) * 4;
+      ctx.fillStyle = "#081c10"; ctx.strokeStyle = "#4ade80"; ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.moveTo(-30 - sq, 26);
-      ctx.quadraticCurveTo(-32, -16 + sq, 0, -20 + sq);
-      ctx.quadraticCurveTo(32, -16 + sq, 30 + sq, 26);
-      ctx.quadraticCurveTo(0, 32, -30 - sq, 26);
+      ctx.moveTo(-32 - sq, 26); ctx.quadraticCurveTo(-34, -16 + sq, -6, -22 + sq);
+      ctx.quadraticCurveTo(28, -22 + sq, 32 + sq, 26); ctx.quadraticCurveTo(0, 32, -32 - sq, 26);
       ctx.fill(); ctx.stroke();
-      // Внутри плавающий черепок/пузыри
-      ctx.fillStyle = "rgba(187, 247, 208, 0.35)";
-      ctx.beginPath(); ctx.arc(10, 4 + sway * 3, 6, 0, Math.PI * 2); ctx.arc(-14, 12 - sway * 2, 4, 0, Math.PI * 2); ctx.fill();
-      eyes(-10, 4, 10, 4, "#ecfccb", 3.8);
+      // Внутри — поглощённый череп!
+      ctx.fillStyle = "rgba(187, 247, 208, 0.25)";
+      ctx.beginPath(); ctx.arc(4, 2 + sway * 3, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#05140a";
+      ctx.beginPath(); ctx.arc(0, 1 + sway * 3, 2.5, 0, Math.PI * 2); ctx.arc(8, 1 + sway * 3, 2.5, 0, Math.PI * 2); ctx.fill();
+      this._drawGlowEye(ctx, -12, 4, "#86efac", 3.0);
+      this._drawGlowEye(ctx, 14, 2, "#86efac", 2.6);
       return;
     }
 
     if (key === "goblin" || key === "kobold" || key === "imp") {
-      const skin = key === "goblin" ? "#4d7c0f" : key === "kobold" ? "#9f1239" : "#c2410c";
-      // Уши/рога
-      ctx.fillStyle = skin; ctx.strokeStyle = accent; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(-16, -6); ctx.lineTo(-38, -14 + sway * 4); ctx.lineTo(-18, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(16, -6); ctx.lineTo(38, -14 - sway * 4); ctx.lineTo(18, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Плащ/тело
-      ctx.fillStyle = "#292524";
-      ctx.beginPath(); ctx.moveTo(-18, 8); ctx.lineTo(18, 8); ctx.lineTo(24, 30); ctx.lineTo(-24, 30); ctx.closePath(); ctx.fill();
-      // Голова
-      ctx.fillStyle = skin;
-      ctx.beginPath(); ctx.ellipse(0, -4, 19, 17, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      eyes(-7, -6, 7, -6, "#fde047", 3.2);
-      // Кинжал в руке
-      ctx.save(); ctx.translate(24, 10); ctx.rotate(-0.4 + sway * 0.25);
-      ctx.fillStyle = "#cbd5e1"; ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(5, 0); ctx.lineTo(-5, 0); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#92400e"; ctx.fillRect(-2, 0, 4, 9);
+      const tone = key === "goblin" ? "#263b0b" : key === "kobold" ? "#4c0d1f" : "#5c1f08";
+      // Рваный плащ силуэтом
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-20, 2); ctx.lineTo(20, 2); ctx.lineTo(28, 30); ctx.lineTo(12, 24);
+      ctx.lineTo(0, 32); ctx.lineTo(-12, 24); ctx.lineTo(-28, 30); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      // Острые уши/рога + череп-голова
+      ctx.fillStyle = tone;
+      ctx.beginPath(); ctx.moveTo(-14, -8); ctx.lineTo(-42, -16 + sway * 4); ctx.lineTo(-16, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(14, -8); ctx.lineTo(42, -16 - sway * 4); ctx.lineTo(16, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -22); ctx.lineTo(18, -8); ctx.lineTo(12, 10); ctx.lineTo(-12, 10); ctx.lineTo(-18, -8); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      this._drawGlowEye(ctx, -7, -6, "#fde047", 3.0);
+      this._drawGlowEye(ctx, 7, -6, "#fde047", 3.0);
+      // Кривой тесак
+      ctx.save(); ctx.translate(25, 8); ctx.rotate(-0.35 + sway * 0.25);
+      ctx.fillStyle = "#cbd5e1"; ctx.strokeStyle = ink; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(8, -2); ctx.lineTo(-3, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
       return;
     }
 
     if (key === "mimic") {
-      const chomp = Math.abs(Math.sin(t * 4)) * 10;
-      ctx.fillStyle = "#6c3a16"; ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2.4;
-      ctx.fillRect(-26, 2, 52, 26); ctx.strokeRect(-26, 2, 52, 26);
-      // Крышка
-      ctx.save(); ctx.translate(0, 2 - chomp);
-      ctx.fillStyle = "#854d0e";
-      ctx.beginPath(); ctx.moveTo(-28, 0); ctx.lineTo(-22, -20); ctx.lineTo(22, -20); ctx.lineTo(28, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
-      eyes(-10, -10, 10, -10, "#ff2e2e", 3.4);
+      const chomp = Math.abs(Math.sin(t * 4.2)) * 12;
+      ctx.fillStyle = ink; ctx.strokeStyle = "#d97706"; ctx.lineWidth = 2.5;
+      ctx.fillRect(-28, 4, 56, 26); ctx.strokeRect(-28, 4, 56, 26);
+      ctx.fillStyle = "#451a03"; ctx.fillRect(-24, 8, 48, 18);
+      this._drawInkHatch(ctx, -18, 10, 18, 10, 5);
+      // Распахнутая пасть-крышка
+      ctx.save(); ctx.translate(0, 4 - chomp);
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(-22, -22); ctx.lineTo(22, -22); ctx.lineTo(30, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      this._drawGlowEye(ctx, -10, -11, "#ff2e2e", 3.2);
+      this._drawGlowEye(ctx, 10, -11, "#ff2e2e", 3.2);
       ctx.restore();
-      // Зубы и язык
-      ctx.fillStyle = "#1c0707"; ctx.fillRect(-24, 2 - chomp, 48, chomp + 6);
+      // Клыки и багровый язык
       ctx.fillStyle = "#fef3c7";
-      for (let x = -20; x <= 16; x += 9) {
-        ctx.beginPath(); ctx.moveTo(x, 2 - chomp); ctx.lineTo(x + 4, 8 - chomp); ctx.lineTo(x + 8, 2 - chomp); ctx.fill();
+      for (let x = -22; x <= 16; x += 9) {
+        ctx.beginPath(); ctx.moveTo(x, 4 - chomp); ctx.lineTo(x + 4, 12 - chomp); ctx.lineTo(x + 8, 4 - chomp); ctx.fill();
       }
-      ctx.strokeStyle = "#f43f5e"; ctx.lineWidth = 5; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(0, 5); ctx.quadraticCurveTo(10, 18 + sway * 4, 18, 12); ctx.stroke();
+      ctx.strokeStyle = "#e11d48"; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(0, 8); ctx.quadraticCurveTo(12, 22 + sway * 4, 22, 12); ctx.stroke();
       return;
     }
 
     if (key === "spider") {
-      ctx.strokeStyle = "#6366f1"; ctx.lineWidth = 3; ctx.lineCap = "round";
+      ctx.strokeStyle = ink; ctx.lineWidth = 5;
       for (let i = 0; i < 4; i++) {
         const yOff = -8 + i * 7;
-        const wiggle = Math.sin(t * 7 + i * 1.4) * 5;
-        ctx.beginPath(); ctx.moveTo(-12, yOff); ctx.lineTo(-32, yOff - 10 + wiggle); ctx.lineTo(-42, yOff + 14); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(12, yOff); ctx.lineTo(32, yOff - 10 - wiggle); ctx.lineTo(42, yOff + 14); ctx.stroke();
+        const wgl = Math.sin(t * 6.5 + i * 1.4) * 5;
+        ctx.beginPath(); ctx.moveTo(-10, yOff); ctx.lineTo(-34, yOff - 12 + wgl); ctx.lineTo(-46, yOff + 16); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(10, yOff); ctx.lineTo(34, yOff - 12 - wgl); ctx.lineTo(46, yOff + 16); ctx.stroke();
       }
-      ctx.fillStyle = "#1e1b4b"; ctx.strokeStyle = "#818cf8"; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(0, -10, 16, 14, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = accent; ctx.lineWidth = 1.6;
+      for (let i = 0; i < 4; i++) {
+        const yOff = -8 + i * 7;
+        const wgl = Math.sin(t * 6.5 + i * 1.4) * 5;
+        ctx.beginPath(); ctx.moveTo(-10, yOff); ctx.lineTo(-34, yOff - 12 + wgl); ctx.lineTo(-46, yOff + 16); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(10, yOff); ctx.lineTo(34, yOff - 12 - wgl); ctx.lineTo(46, yOff + 16); ctx.stroke();
+      }
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.ellipse(0, -12, 17, 15, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.ellipse(0, 8, 14, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      eyes(-6, 9, 6, 9, "#f43f5e", 2.8);
-      eyes(-2, 12, 2, 12, "#f43f5e", 1.8);
+      this._drawGlowEye(ctx, -6, 9, "#f43f5e", 2.6);
+      this._drawGlowEye(ctx, 6, 9, "#f43f5e", 2.6);
+      this._drawGlowEye(ctx, 0, 12, "#f43f5e", 2.0);
       return;
     }
 
     if (key === "skeleton" || key === "ghoul" || key === "boss_knight" || key === "armor" || key === "drakeguard" || key === "mirror_self") {
-      const isDark = key === "boss_knight" || key === "armor" || key === "drakeguard";
-      const mainCol = key === "mirror_self" ? "#4338ca" : isDark ? "#334155" : "#cbd5e1";
-      // Плащ
-      ctx.fillStyle = key === "boss_knight" ? "#1e3a8a" : key === "drakeguard" ? "#7f1d1d" : "#1e293b";
-      ctx.beginPath(); ctx.moveTo(-22, -4); ctx.lineTo(22, -4); ctx.lineTo(30 + sway * 4, 34); ctx.lineTo(-30 + sway * 4, 34); ctx.closePath(); ctx.fill();
-      // Торс/доспех
-      ctx.fillStyle = mainCol; ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.roundRect(-18, -4, 36, 30, 7); ctx.fill(); ctx.stroke();
-      // Голова/шлем
-      ctx.beginPath(); ctx.arc(0, -18, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Мрачный рыцарь / нежить в плаще с огромным двуручником
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-24, -8); ctx.lineTo(24, -8); ctx.lineTo(34 + sway * 4, 34);
+      ctx.lineTo(14, 26); ctx.lineTo(0, 34); ctx.lineTo(-14, 26); ctx.lineTo(-34 + sway * 4, 34);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      // Латные плечи и грудь
+      ctx.fillStyle = key === "mirror_self" ? "#261a59" : "#181d26";
+      ctx.beginPath();
+      ctx.moveTo(-24, -8); ctx.lineTo(24, -8); ctx.lineTo(16, 22); ctx.lineTo(-16, 22); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      this._drawInkHatch(ctx, -12, -2, 12, 2, 4);
+
+      // Шлем / череп
+      ctx.fillStyle = key === "skeleton" ? "#d6dce5" : ink;
+      ctx.beginPath(); ctx.moveTo(0, -34); ctx.lineTo(14, -22); ctx.lineTo(11, -6); ctx.lineTo(-11, -6); ctx.lineTo(-14, -22); ctx.closePath();
+      ctx.fill(); ctx.stroke();
       if (isBoss || key === "drakeguard") {
-        // Рогатый шлем
-        ctx.beginPath(); ctx.moveTo(-14, -22); ctx.lineTo(-26, -36); ctx.lineTo(-8, -28); ctx.fill(); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(14, -22); ctx.lineTo(26, -36); ctx.lineTo(8, -28); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = ink;
+        ctx.beginPath(); ctx.moveTo(-12, -24); ctx.lineTo(-30, -42); ctx.lineTo(-6, -30); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(12, -24); ctx.lineTo(30, -42); ctx.lineTo(6, -30); ctx.fill(); ctx.stroke();
       }
-      eyes(-6, -18, 6, -18, key === "drakeguard" ? "#fbbf24" : "#38bdf8", 3.3);
-      // Меч и щит
-      ctx.save(); ctx.translate(26, 4); ctx.rotate(-0.2 + sway * 0.18);
-      ctx.fillStyle = "#e2e8f0"; ctx.fillRect(-3, -34, 6, 38);
-      ctx.fillStyle = accent; ctx.fillRect(-9, 2, 18, 4);
+      this._drawGlowEye(ctx, -5, -18, key === "drakeguard" ? "#fbbf24" : "#38bdf8", 3.1);
+      this._drawGlowEye(ctx, 5, -18, key === "drakeguard" ? "#fbbf24" : "#38bdf8", 3.1);
+
+      // Огромный двуручник + щит
+      ctx.save(); ctx.translate(27, 4); ctx.rotate(-0.18 + sway * 0.16);
+      ctx.fillStyle = "#e2e8f0"; ctx.strokeStyle = ink; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, -42); ctx.lineTo(5, -34); ctx.lineTo(4, 4); ctx.lineTo(-4, 4); ctx.lineTo(-5, -34); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = accent; ctx.fillRect(-10, 2, 20, 4);
       ctx.restore();
-      ctx.fillStyle = "#1e293b"; ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.moveTo(-30, -6); ctx.lineTo(-14, -6); ctx.lineTo(-14, 14); ctx.lineTo(-22, 24); ctx.lineTo(-30, 14); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(-32, -8); ctx.lineTo(-14, -8); ctx.lineTo(-14, 14); ctx.lineTo(-23, 28); ctx.lineTo(-32, 14); ctx.closePath();
+      ctx.fill(); ctx.stroke();
       return;
     }
 
     if (key === "orc" || key === "golem" || key === "boss_colossus" || key === "poly_sentinel") {
-      // Могучий тяжеловес / Колосс
-      ctx.fillStyle = key === "orc" ? "#365314" : key === "poly_sentinel" ? "#1e293b" : "#292524";
-      ctx.strokeStyle = accent; ctx.lineWidth = 2.8;
-      // Наплечники
-      ctx.beginPath(); ctx.arc(-28, -6 + sway * 2, 16, 0, Math.PI * 2); ctx.arc(28, -6 - sway * 2, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Монолитный торс
-      ctx.beginPath(); ctx.moveTo(-24, -18); ctx.lineTo(24, -18); ctx.lineTo(18, 30); ctx.lineTo(-18, 30); ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Голова
-      ctx.beginPath(); ctx.roundRect(-14, -34, 28, 22, 6); ctx.fill(); ctx.stroke();
-      eyes(-6, -24, 6, -24, key === "poly_sentinel" ? "#67e8f9" : "#ff5500", 3.5);
-      // Ядро горна на груди
-      ctx.fillStyle = accent;
-      ctx.shadowColor = accent; ctx.shadowBlur = 12;
-      ctx.beginPath(); ctx.arc(0, 4, 7 + Math.sin(t * 5) * 1.5, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
+      // Массивный монолитный тяжеловес / Колосс
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.8;
+      // Гигантские рубленые плечи
+      ctx.beginPath(); ctx.moveTo(-44, -8 + sway * 2); ctx.lineTo(-24, -26); ctx.lineTo(-12, 8); ctx.lineTo(-38, 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(44, -8 - sway * 2); ctx.lineTo(24, -26); ctx.lineTo(12, 8); ctx.lineTo(38, 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Торс
+      ctx.fillStyle = key === "orc" ? "#21330c" : "#1c1716";
+      ctx.beginPath(); ctx.moveTo(-26, -20); ctx.lineTo(26, -20); ctx.lineTo(18, 32); ctx.lineTo(-18, 32); ctx.closePath(); ctx.fill(); ctx.stroke();
+      this._drawInkHatch(ctx, -14, -10, 14, -6, 5);
+      // Рубленая голова
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.moveTo(-14, -36); ctx.lineTo(14, -36); ctx.lineTo(16, -16); ctx.lineTo(-16, -16); ctx.closePath(); ctx.fill(); ctx.stroke();
+      this._drawGlowEye(ctx, -6, -26, key === "poly_sentinel" ? "#67e8f9" : "#ff5210", 3.4);
+      this._drawGlowEye(ctx, 6, -26, key === "poly_sentinel" ? "#67e8f9" : "#ff5210", 3.4);
+      // Раскалённое ядро горна на груди
+      this._drawGlowEye(ctx, 0, 5, accent, 5.5 + Math.sin(t * 5) * 1.1);
       return;
     }
 
     if (key === "wyvern" || key === "boss_dragon" || key === "gargoyle" || key === "salamander" || key === "chimera") {
-      const bodyCol = key === "gargoyle" ? "#334155" : key === "chimera" ? "#4c1d95" : "#7f1d1d";
-      // Крылья с реальным взмахом
-      ctx.fillStyle = bodyCol; ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
-      const wy = -26 + flap * 12;
-      ctx.beginPath(); ctx.moveTo(-12, -2); ctx.lineTo(-56, wy); ctx.lineTo(-42, 16); ctx.lineTo(-14, 12); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(12, -2); ctx.lineTo(56, wy); ctx.lineTo(42, 16); ctx.lineTo(14, 12); ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Тело и шея
-      ctx.beginPath(); ctx.ellipse(0, 8, 20, 22, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      // Голова дракона
-      ctx.beginPath(); ctx.moveTo(0, -32); ctx.lineTo(18, -16); ctx.lineTo(12, 2); ctx.lineTo(-12, 2); ctx.lineTo(-18, -16); ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Рога
-      ctx.beginPath(); ctx.moveTo(-10, -26); ctx.lineTo(-22, -40); ctx.moveTo(10, -26); ctx.lineTo(22, -40); ctx.stroke();
-      eyes(-7, -14, 7, -14, "#fde047", isBoss ? 4.0 : 3.2);
+      // Крылатый зверь / Алый Дракон с размашистыми перепончатыми крыльями
+      const wy = -32 + flap * 13;
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(-10, -4); ctx.lineTo(-64, wy); ctx.lineTo(-50, 14); ctx.lineTo(-34, 8); ctx.lineTo(-24, 20); ctx.lineTo(-12, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(10, -4); ctx.lineTo(64, wy); ctx.lineTo(50, 14); ctx.lineTo(34, 8); ctx.lineTo(24, 20); ctx.lineTo(12, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Торс
+      ctx.fillStyle = key === "gargoyle" ? "#1e293b" : key === "chimera" ? "#2e1065" : "#3d080b";
+      ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(22, 6); ctx.lineTo(14, 30); ctx.lineTo(-14, 30); ctx.lineTo(-22, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+      // Острая драконья пасть + рога
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.moveTo(0, -36); ctx.lineTo(20, -16); ctx.lineTo(12, 2); ctx.lineTo(-12, 2); ctx.lineTo(-20, -16); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-10, -28); ctx.lineTo(-26, -46); ctx.moveTo(10, -28); ctx.lineTo(26, -46); ctx.stroke();
+      this._drawGlowEye(ctx, -7, -16, "#fde047", isBoss ? 3.8 : 3.0);
+      this._drawGlowEye(ctx, 7, -16, "#fde047", isBoss ? 3.8 : 3.0);
       return;
     }
 
     if (key === "necro" || key === "boss_mage" || key === "wraith" || key === "grimoire" || key === "chrono_echo") {
-      // Парящий маг / дух / гримуар
-      ctx.fillStyle = key === "wraith" ? "#0f172a" : "#2e1065";
-      ctx.strokeStyle = accent; ctx.lineWidth = 2.2;
+      // Готический архимаг / призрак в глубоком капюшоне + орбитальные сигилы
+      ctx.fillStyle = ink; ctx.strokeStyle = accent; ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(0, -32);
-      ctx.quadraticCurveTo(26, -16, 22, 26);
-      ctx.lineTo(10, 18); ctx.lineTo(0, 28); ctx.lineTo(-10, 18); ctx.lineTo(-22, 26);
-      ctx.quadraticCurveTo(-26, -16, 0, -32);
-      ctx.fill(); ctx.stroke();
-
-      // Глубокий капюшон
-      ctx.fillStyle = "#05030a";
-      ctx.beginPath(); ctx.ellipse(0, -12, 12, 14, 0, 0, Math.PI * 2); ctx.fill();
-      eyes(-5, -12, 5, -12, accent, 3.3);
-
-      // Орбитальные руны вокруг мага
+      ctx.moveTo(0, -36); ctx.lineTo(22, -16); ctx.lineTo(28, 30);
+      ctx.lineTo(12, 20); ctx.lineTo(0, 32); ctx.lineTo(-12, 20); ctx.lineTo(-28, 30); ctx.lineTo(-22, -16);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      this._drawInkHatch(ctx, -14, 0, 14, 2, 5);
+      // Пустота под капюшоном
+      ctx.fillStyle = "#030206";
+      ctx.beginPath(); ctx.ellipse(0, -13, 11, 14, 0, 0, Math.PI * 2); ctx.fill();
+      this._drawGlowEye(ctx, -5, -13, accent, 3.1);
+      this._drawGlowEye(ctx, 5, -13, accent, 3.1);
       for (let i = 0; i < 3; i++) {
-        const a = t * 2.2 + (i * Math.PI * 2) / 3;
-        ctx.fillStyle = accent;
-        ctx.beginPath(); ctx.arc(Math.cos(a) * 34, -4 + Math.sin(a) * 14, 3.5, 0, Math.PI * 2); ctx.fill();
+        const a = t * 2.1 + (i * Math.PI * 2) / 3;
+        this._drawGlowEye(ctx, Math.cos(a) * 38, -4 + Math.sin(a) * 14, accent, 2.2);
       }
       return;
     }
 
     if (key === "eye") {
-      ctx.fillStyle = "#1e1035"; ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 2.6;
-      ctx.beginPath(); ctx.moveTo(-38, 0); ctx.quadraticCurveTo(0, -30, 38, 0); ctx.quadraticCurveTo(0, 30, -38, 0); ctx.fill(); ctx.stroke();
-      const lookX = Math.sin(t * 2.1) * 7;
-      ctx.fillStyle = "#7c3aed"; ctx.beginPath(); ctx.arc(lookX, 0, 13, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#05020a"; ctx.beginPath(); ctx.ellipse(lookX, 0, 4.5, 11, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(lookX + 4, -4, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = ink; ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 2.8;
+      ctx.beginPath(); ctx.moveTo(-42, 0); ctx.quadraticCurveTo(0, -32, 42, 0); ctx.quadraticCurveTo(0, 32, -42, 0); ctx.fill(); ctx.stroke();
+      const lookX = Math.sin(t * 2.1) * 8;
+      ctx.fillStyle = "#6d28d9"; ctx.beginPath(); ctx.arc(lookX, 0, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#030106"; ctx.beginPath(); ctx.ellipse(lookX, 0, 4.5, 11, 0, 0, Math.PI * 2); ctx.fill();
+      this._drawGlowEye(ctx, lookX + 4, -4, "#ffffff", 2.0);
       return;
     }
 
-    // Финальный Босс — Архитектор Граней (вращающийся священный многогранник с всевидящим ядром)
+    // Финальный Босс (Глава VI): Рука Мастера, держащая пылающую многогранную печать!
     ctx.save();
-    ctx.rotate(t * 0.9);
+    ctx.rotate(t * 0.75);
     ctx.strokeStyle = "#e879f9"; ctx.lineWidth = 2.6;
-    ctx.strokeRect(-28, -28, 56, 56);
-    ctx.rotate(Math.PI / 4 - t * 1.8);
+    ctx.strokeRect(-30, -30, 60, 60);
+    ctx.rotate(Math.PI / 4 - t * 1.5);
     ctx.strokeStyle = "#67e8f9"; ctx.lineWidth = 2.4;
-    ctx.fillStyle = "rgba(24, 10, 52, 0.85)";
+    ctx.fillStyle = ink;
     ctx.fillRect(-24, -24, 48, 48);
     ctx.strokeRect(-24, -24, 48, 48);
     ctx.restore();
-
-    ctx.fillStyle = "#ffffff";
-    ctx.shadowColor = "#e879f9"; ctx.shadowBlur = 18;
-    ctx.beginPath(); ctx.arc(0, 0, 9 + Math.sin(t * 5) * 2, 0, Math.PI * 2); ctx.fill();
-    ctx.shadowBlur = 0;
+    this._drawGlowEye(ctx, 0, 0, "#f0abfc", 6.5 + Math.sin(t * 5) * 1.5);
   }
 
   _drawEffects(ctx, dt) {
-    // 1. Следы ударов и ударные волны
     for (let i = this.slashes.length - 1; i >= 0; i--) {
       const s = this.slashes[i];
-      s.life -= dt * 3.6;
+      s.life -= dt * 3.8;
       if (s.life <= 0) { this.slashes.splice(i, 1); continue; }
       ctx.save();
       ctx.translate(s.x, s.y);
       ctx.globalAlpha = s.life;
       if (s.isRing) {
-        const r = s.radius * (1.3 - s.life * 0.8);
+        const r = s.radius * (1.35 - s.life * 0.85);
         ctx.strokeStyle = s.color;
-        ctx.lineWidth = 4 * s.life;
+        ctx.lineWidth = 4.5 * s.life;
         ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
       } else {
         ctx.rotate(s.angle);
         ctx.strokeStyle = s.color;
-        ctx.lineWidth = 6 * s.life;
+        ctx.lineWidth = 6.5 * s.life;
         ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.arc(0, 0, s.radius, -0.9, 0.9);
-        ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, s.radius, -0.95, 0.95); ctx.stroke();
       }
       ctx.restore();
     }
 
-    // 2. Молнии Архимага
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const b = this.bolts[i];
-      b.life -= dt * 3.2;
+      b.life -= dt * 3.4;
       if (b.life <= 0) { this.bolts.splice(i, 1); continue; }
       ctx.save();
       ctx.globalAlpha = b.life;
-      ctx.strokeStyle = "#7dd3fc";
-      ctx.shadowColor = "#38bdf8";
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = 5 * b.life;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+      ctx.lineWidth = 10 * b.life;
       ctx.beginPath();
       b.pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       ctx.stroke();
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2 * b.life;
+      ctx.lineWidth = 2.5 * b.life;
       ctx.stroke();
       ctx.restore();
     }
 
-    // 3. Частицы искр и золотых монет
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
@@ -744,9 +746,7 @@ export class BattleStage2D {
       ctx.save();
       ctx.globalAlpha = Math.min(1, p.life / (p.maxLife * 0.5));
       if (p.coin) {
-        ctx.fillStyle = "#facc15";
-        ctx.strokeStyle = "#92400e";
-        ctx.lineWidth = 1.2;
+        ctx.fillStyle = "#facc15"; ctx.strokeStyle = "#78350f"; ctx.lineWidth = 1.3;
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       } else {
         ctx.fillStyle = p.color;
@@ -755,17 +755,16 @@ export class BattleStage2D {
       ctx.restore();
     }
 
-    // 4. Всплывающий урон и золото
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i];
-      pop.life -= dt * 1.05;
+      pop.life -= dt * 1.08;
       if (pop.life <= 0) { this.popups.splice(i, 1); continue; }
       pop.y -= dt * 36;
       ctx.save();
       ctx.globalAlpha = Math.min(1, pop.life * 2.2);
       ctx.textAlign = "center";
       ctx.font = `700 ${pop.size}px "Cinzel", Georgia, serif`;
-      ctx.strokeStyle = "rgba(0,0,0,0.92)";
+      ctx.strokeStyle = "#000000";
       ctx.lineWidth = 4;
       ctx.strokeText(pop.text, pop.x, pop.y);
       ctx.fillStyle = pop.color;
@@ -779,25 +778,42 @@ export class BattleStage2D {
       ctx.restore();
     }
 
-    // 5. Вспышка экрана (молния / удар босса)
     if (this.screenFlash > 0.01) {
       ctx.save();
       ctx.globalAlpha = this.screenFlash;
       ctx.fillStyle = this.screenFlashColor;
       ctx.fillRect(0, 0, this.w, this.h);
       ctx.restore();
-      this.screenFlash = Math.max(0, this.screenFlash - dt * 2.6);
+      this.screenFlash = Math.max(0, this.screenFlash - dt * 2.8);
     }
   }
 
   _loop(now) {
     requestAnimationFrame(this._loop);
+    if (document.hidden) return;
+
+    const hasCombatFx =
+      this.hitFlash > 0.01 || this.lunge > 0.01 || this.deathAnim > 0.01 ||
+      this.spawnAnim > 0.01 || this.camZoom > 0.002 || this.screenFlash > 0.01 ||
+      this.particles.length > 0 || this.slashes.length > 0 || this.bolts.length > 0 || this.popups.length > 0;
+
+    // Термо-оптимизация: 30 FPS в спокойном состоянии, 60 FPS в момент удара!
+    const minInterval = hasCombatFx ? 16 : 33;
+    if (now - this.lastFrameDraw < minInterval) return;
+    this.lastFrameDraw = now;
+
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
-    const t = now * 0.001;
 
+    if (this.hitStop > 0) {
+      this.hitStop = Math.max(0, this.hitStop - dt);
+      return;
+    }
+
+    const t = now * 0.001;
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 4.5);
     if (this.knockback > 0) this.knockback *= Math.pow(0.002, dt);
+    if (this.camZoom > 0) this.camZoom *= Math.pow(0.005, dt);
     if (this.lunge > 0) this.lunge = Math.max(0, this.lunge - dt * 2.4);
     if (this.spawnAnim > 0) this.spawnAnim = Math.max(0, this.spawnAnim - dt * 3.8);
     if (this.deathAnim > 0) this.deathAnim = Math.max(0, this.deathAnim - dt * 2.2);
@@ -805,7 +821,32 @@ export class BattleStage2D {
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
-    this._drawBackground(ctx, t);
+
+    if (this.camZoom > 0.002) {
+      const z = 1 + this.camZoom;
+      ctx.translate(this.w * 0.5, this.h * 0.5);
+      ctx.scale(z, z);
+      ctx.translate(-this.w * 0.5, -this.h * 0.5);
+    }
+
+    // 1. Мгновенный блит предрендеренного готического фона
+    const bgCanvas = this._getStaticBackdrop(this.chapterId);
+    ctx.drawImage(bgCanvas, 0, 0, this.w, this.h);
+
+    // 2. Живое мерцание факела и фоновые угольки
+    const ch = this.chapterId;
+    const pCol = ch === 3 || ch === 4 ? "255,120,48" : ch === 2 ? "96,214,255" : ch >= 5 ? "204,148,255" : "245,198,112";
+    for (let i = 0; i < this.ambParticles.length; i++) {
+      const p = this.ambParticles[i];
+      p.y -= p.spd * 0.008 * (ch === 3 || ch === 4 ? 2.2 : 1);
+      if (p.y < -0.05) { p.y = 1.05; p.x = Math.random(); }
+      const px = p.x * this.w + Math.sin(t * 1.4 + p.phase) * 9;
+      const py = p.y * this.h;
+      ctx.fillStyle = `rgba(${pCol}, ${0.20 + 0.22 * Math.sin(t * 3 + p.phase)})`;
+      ctx.beginPath(); ctx.arc(px, py, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 3. Монстр и эффекты боя
     this._drawMonster(ctx, t);
     this._drawEffects(ctx, dt);
     ctx.restore();

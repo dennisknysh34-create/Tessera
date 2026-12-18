@@ -1,4 +1,4 @@
-const KEY_SAVE = "tessera_v3_save";
+const KEY_SAVE = "tessera_v4_save";
 
 export class StorageManager {
   constructor() {

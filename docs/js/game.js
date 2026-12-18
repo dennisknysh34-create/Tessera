@@ -1,32 +1,33 @@
-import { AudioEngine } from "./audio.js?v=7";
-import { StorageManager } from "./storage.js?v=7";
-import { TrayEngine } from "./trayEngine.js?v=7";
-import { BattleStage2D } from "./stage2d.js?v=7";
+import { AudioEngine } from "./audio.js?v=8";
+import { StorageManager } from "./storage.js?v=8";
+import { TrayEngine } from "./trayEngine.js?v=8";
+import { BattleStage2D } from "./stage2d.js?v=8";
 import {
   MAX_DICE,
   DICE_TYPES,
   DICE_META,
-  MATERIAL_ORDER,
   MATERIAL_META,
+  BRANCH_LABELS,
   SLOT_COSTS,
   TALENT_PATHS,
   ALL_TALENTS,
   CHRONICLE_UPGRADES,
+  DND_EVENTS,
   DM_LINES,
   getChapterForFloor,
   getMonsterForFloor,
   getTalentCost,
   getChronicleCost,
-  pickRandom
-} from "./content.js?v=7";
+  pickNonRepeat
+} from "./content.js?v=8";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
   tg.ready();
   tg.expand();
   if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
-  if (tg.setHeaderColor) tg.setHeaderColor("#0c0a12");
-  if (tg.setBackgroundColor) tg.setBackgroundColor("#0c0a12");
+  if (tg.setHeaderColor) tg.setHeaderColor("#0a080e");
+  if (tg.setBackgroundColor) tg.setBackgroundColor("#0a080e");
 }
 
 function formatNum(n) {
@@ -49,12 +50,18 @@ function createInitialSave() {
     shards: 0,
     chronicles: 0,
     killsOnFloor: 0,
+    killsSinceEvent: 0,
+    lastEventId: "",
     monsterHp: firstMon.hp,
     monsterMaxHp: firstMon.hp,
     bossRollsLeft: 0,
     bossPendingFloor: 0,
+    boss30Phase2: false,
+    bloodstoneUsedThisBoss: false,
     manaCharges: 0,
-    autoEnabled: true,
+    buffFuryRolls: 0,
+    buffCritRolls: 0,
+    bossPrepBonus: 0,
     muted: false,
     nextDieId: 2,
     seenChapters: [1],
@@ -62,7 +69,6 @@ function createInitialSave() {
     seenHypers: [],
     dice: [{ id: 1, type: "d4", material: "wood" }],
     talents: {
-      auto_roll: 0,
       titan_clash: 0,
       titan_crush: 0,
       rogue_crit: 0,
@@ -100,12 +106,12 @@ function normalizeSave(raw) {
     merged.monsterHp = mon.hp;
   }
   if (mon.isBoss && (!merged.bossRollsLeft || merged.bossRollsLeft <= 0)) {
-    merged.bossRollsLeft = mon.bossRolls;
+    merged.bossRollsLeft = mon.bossRolls + (merged.bossPrepBonus || 0);
   }
   return merged;
 }
 
-// --- РАСЧЁТ ЦЕН ---
+// --- ЦЕНЫ ПРОКАЧКИ ---
 function getEvolveCost(die) {
   const idx = DICE_TYPES.indexOf(die.type);
   if (idx < 0 || idx >= DICE_TYPES.length - 1) return Infinity;
@@ -114,15 +120,17 @@ function getEvolveCost(die) {
   if (nextMeta.needChronicle && (save.chronicles || 0) < nextMeta.needChronicle) {
     return { locked: true, needChronicle: nextMeta.needChronicle };
   }
-  const matScale = 1 + MATERIAL_ORDER.indexOf(die.material) * 0.45;
+  const matTier = MATERIAL_META[die.material] ? MATERIAL_META[die.material].tier : 0;
+  const matScale = 1 + matTier * 0.45;
   return Math.round(nextMeta.costBase * matScale);
 }
 
-function getReforgeCost(die) {
-  const idx = MATERIAL_ORDER.indexOf(die.material);
-  if (idx < 0 || idx >= MATERIAL_ORDER.length - 1) return Infinity;
-  const nextKey = MATERIAL_ORDER[idx + 1];
-  const nextMeta = MATERIAL_META[nextKey];
+function getReforgeCost(die, targetMatKey) {
+  const nextMeta = MATERIAL_META[targetMatKey];
+  if (!nextMeta) return Infinity;
+  if (nextMeta.needChronicle && (save.chronicles || 0) < nextMeta.needChronicle) {
+    return { locked: true, needChronicle: nextMeta.needChronicle };
+  }
   const faceScale = 1 + DICE_TYPES.indexOf(die.type) * 0.35;
   return Math.round(nextMeta.costBase * faceScale);
 }
@@ -138,38 +146,65 @@ function getPendingShards() {
 }
 
 function getRuneMult() {
-  return 1.5 + (save.talents.mage_circle || 0) * 0.35;
+  return 1.5 + (save.talents.mage_circle || 0) * 0.16;
 }
 
 function getGoldReward(floor) {
   const mon = getMonsterForFloor(floor);
-  const greedMul = 1 + (save.talents.rogue_greed || 0) * 0.35;
-  const chrGoldMul = 1 + (save.chronicleUpg.chr_gold || 0) * 0.85;
+  const greedMul = 1 + (save.talents.rogue_greed || 0) * 0.30;
+  const chrGoldMul = 1 + (save.chronicleUpg.chr_gold || 0) * 0.65;
   return Math.max(1, Math.round(mon.gold * greedMul * chrGoldMul));
 }
 
-// --- ПОДСЧЁТ УРОНА И СИНЕРГИЙ 3 ВЕТОК ---
+// --- ОТКАЛИБРОВАННАЯ ФОРМУЛА УРОНА + ЭФФЕКТЫ ВСЕХ 10 МАТЕРИАЛОВ ---
 function evaluateRoll(payload) {
   const results = payload.dice;
   const diceHits = payload.diceHits || 0;
   const mon = getMonsterForFloor(save.floor);
+  const n = results.length;
 
-  const runeMult = getRuneMult();
+  const runeBonus = 0.5 + (save.talents.mage_circle || 0) * 0.16;
   const critLvl = save.talents.rogue_crit || 0;
-  const critMult = 2.0 + critLvl * 0.6;
-  const nearCritUnlocked = critLvl >= 3;
-  const crushLvl = save.talents.titan_crush || 0;
+  const critBonus = 1.0 + critLvl * 0.25;
+  const nearCrit = critLvl >= 3 || (save.buffCritRolls || 0) > 0;
+  const extraNearCrit = (save.buffCritRolls || 0) > 0;
   const clashLvl = save.talents.titan_clash || 0;
-  const comboAmp = 1 + (save.talents.rogue_combo || 0) * 0.45;
-  const chrPowerMul = Math.pow(2, save.chronicleUpg.chr_power || 0);
-  const chrVeilLvl = save.chronicleUpg.chr_veil || 0;
+  const crushLvl = save.talents.titan_crush || 0;
+  const comboLvl = save.talents.rogue_combo || 0;
+  const boltLvl = save.talents.mage_bolt || 0;
 
-  let rawDmg = 0;
+  const chrPower = Math.pow(1.48, save.chronicleUpg.chr_power || 0);
+  const chrVeil = save.chronicleUpg.chr_veil || 0;
+
+  // Временные баффы от D&D-событий
+  let eventDmgMul = 1.0;
+  if ((save.buffFuryRolls || 0) > 0) {
+    eventDmgMul *= 1.75;
+    save.buffFuryRolls -= 1;
+  }
+  if ((save.buffCritRolls || 0) > 0) {
+    eventDmgMul *= 1.40;
+    save.buffCritRolls -= 1;
+  }
+
+  // Находим максимальное значение среди всех костей для Фазового сдвига Эфира
+  let maxOtherVal = 1;
+  for (let i = 0; i < n; i++) {
+    if (results[i].value > maxOtherVal) maxOtherVal = results[i].value;
+  }
+
+  let rollSum = 0;
+  let runeCount = 0;
   let critCount = 0;
   let fumbleCount = 0;
-  let runeCount = 0;
   let heavyCount = 0;
-  let hasObsidian = false;
+  let hasPierce = crushLvl > 0;
+  let hasAstral = false;
+  let aetherShifted = false;
+  let explodeTotalDmg = 0;
+  let bonusGold = 0;
+  let manaGain = 0;
+  let bloodstoneStoleRoll = false;
 
   const valueFreq = new Map();
   const uniqueVals = new Set();
@@ -177,55 +212,102 @@ function evaluateRoll(payload) {
   results.forEach((r) => {
     const dm = DICE_META[r.type] || DICE_META.d4;
     const mm = MATERIAL_META[r.material] || MATERIAL_META.wood;
+    let v = r.value;
 
-    if (nearCritUnlocked && r.maxVal >= 6 && r.value === r.maxVal - 1) {
-      r.isCrit = true;
+    // Эффект Эфира: Фазовый сдвиг — при слабом броске копирует лучшего соседа!
+    if (r.material === "aether" && v < r.maxVal * 0.5 && n > 1 && maxOtherVal > v) {
+      v = Math.min(r.maxVal, maxOtherVal);
+      r.value = v;
+      r.isFumble = v === 1;
+      r.isCrit = v === r.maxVal;
+      r.fxTag = "⇄";
+      aetherShifted = true;
     }
 
-    let d = r.value * dm.mult * mm.dmgMul;
-
-    if (r.material === "bronze" || r.material === "obsidian") {
-      heavyCount++;
-      if (r.material === "obsidian") hasObsidian = true;
-      if (crushLvl > 0) d *= 1 + crushLvl * 0.35;
-    }
+    if (nearCrit && r.maxVal >= 6 && v === r.maxVal - 1) r.isCrit = true;
+    if (extraNearCrit && r.maxVal >= 8 && v === r.maxVal - 2) r.isCrit = true;
 
     if (r.inRune) {
-      d *= runeMult;
       runeCount++;
+      manaGain += r.material === "quartz" ? 2 : 1;
     }
-
-    if (r.isCrit) {
-      critCount++;
-      d *= r.material === "ruby" ? critMult * 1.4 : critMult;
-    }
+    if (r.isCrit) critCount++;
     if (r.isFumble) fumbleCount++;
 
-    rawDmg += d;
-    valueFreq.set(r.value, (valueFreq.get(r.value) || 0) + 1);
-    uniqueVals.add(r.value);
+    // Локальная аддитивная корзина этой кости
+    let localMul = 1.0;
+    if (r.inRune) localMul += runeBonus;
+    if (r.isCrit) {
+      const gemBoost = r.material === "ruby" || r.material === "bloodstone" ? 1.45 : 1.0;
+      localMul += critBonus * gemBoost;
+    }
+
+    if (r.material === "iron") {
+      heavyCount++;
+      localMul += 0.22 * Math.min(3, diceHits);
+    } else if (r.material === "obsidian") {
+      heavyCount++;
+      hasPierce = true;
+      localMul += 0.28;
+    } else if (r.material === "meteor") {
+      heavyCount++;
+      hasPierce = true;
+      localMul += 0.30 * Math.min(3, Math.max(0, n - 1));
+    } else if (r.material === "amber") {
+      const amberCoins = Math.max(1, Math.round(getGoldReward(save.floor) * (r.isCrit ? 0.36 : 0.12)));
+      bonusGold += amberCoins;
+      if (r.isCrit) r.fxTag = "🪙";
+    } else if (r.material === "astral") {
+      hasAstral = true;
+    }
+
+    if ((r.material === "iron" || r.material === "obsidian" || r.material === "meteor") && crushLvl > 0) {
+      localMul += crushLvl * 0.14;
+    }
+
+    const dieDmg = v * dm.mult * mm.dmgMul * localMul;
+    rollSum += dieDmg;
+
+    // Взрывной крит Рубина / Гелиотропа: дополнительный фантомный удар!
+    if ((r.material === "ruby" || r.material === "bloodstone") && r.isCrit) {
+      const phantomVal = Math.floor(Math.random() * r.maxVal) + 1;
+      explodeTotalDmg += phantomVal * dm.mult * mm.dmgMul * 1.15;
+      r.fxTag = "💥";
+      if (r.material === "bloodstone" && mon.isBoss && !save.bloodstoneUsedThisBoss) {
+        save.bloodstoneUsedThisBoss = true;
+        bloodstoneStoleRoll = true;
+      }
+    }
+
+    valueFreq.set(v, (valueFreq.get(v) || 0) + 1);
+    uniqueVals.add(v);
   });
 
-  // Комбинации
-  let comboMult = 1.0;
-  let comboLabel = "";
+  // Золотой фонтан от таланта Плута при крите
+  if (critCount > 0 && (save.talents.rogue_greed || 0) > 0) {
+    bonusGold += Math.max(1, Math.round(getGoldReward(save.floor) * 0.16 * critCount));
+  }
+
+  // Корзина комбо (аддитивная)
   const counts = [...valueFreq.values()].sort((a, b) => b - a);
   const top = counts[0] || 0;
   const sec = counts[1] || 0;
+  let comboAdd = 0;
+  let comboLabel = "";
   if (top >= 4) {
-    comboMult += 2.2 * comboAmp;
+    comboAdd = 1.35;
     comboLabel = "КАРЕ!";
   } else if (top === 3 && sec >= 2) {
-    comboMult += 1.6 * comboAmp;
+    comboAdd = 1.0;
     comboLabel = "ФУЛЛ-ХАУС!";
   } else if (top === 3) {
-    comboMult += 0.95 * comboAmp;
+    comboAdd = 0.65;
     comboLabel = "ТРОЙКА!";
   } else if (top === 2 && sec === 2) {
-    comboMult += 0.75 * comboAmp;
+    comboAdd = 0.45;
     comboLabel = "2 ПАРЫ";
   } else if (top === 2) {
-    comboMult += 0.35 * comboAmp;
+    comboAdd = 0.25;
     comboLabel = "ПАРА";
   }
 
@@ -240,138 +322,206 @@ function evaluateRoll(payload) {
       curSeq = 1;
     }
   }
-  if (bestSeq >= 4) {
-    comboMult += 1.5 * comboAmp;
+  if (bestSeq >= 4 && 1.05 > comboAdd) {
+    comboAdd = 1.05;
     comboLabel = `СТРИТ ${bestSeq}!`;
-  } else if (bestSeq === 3 && !comboLabel) {
-    comboMult += 0.65 * comboAmp;
+  } else if (bestSeq === 3 && 0.50 > comboAdd) {
+    comboAdd = 0.50;
     comboLabel = "ЛЕСЕНКА";
   }
 
-  // Путь Титана: физические столкновения костей
-  let clashMul = 1.0;
-  if (clashLvl > 0 && diceHits > 0) {
-    clashMul = 1 + Math.min(8, diceHits) * (clashLvl * 0.18);
+  comboAdd *= 1 + comboLvl * 0.20;
+  if (hasAstral && comboAdd > 0) {
+    comboAdd *= 1.65;
   }
 
-  // Хроника: аура Взлома Ширмы
-  const veilMul = chrVeilLvl > 0 && runeCount > 0 ? 1 + runeCount * chrVeilLvl * 0.2 : 1.0;
+  // Глобальная аддитивная корзина (комбо + столкновения + трещина ширмы)
+  const clashAdd = Math.min(5, diceHits) * clashLvl * 0.07;
+  const veilAdd = runeCount * chrVeil * 0.16;
+  const globalMul = 1.0 + comboAdd + clashAdd + veilAdd;
 
-  // Мягкая броня боссов (поощряет синергии, но никогда не делает бой невозможным)
-  let bossMitigation = 1.0;
-  const armorBypass = crushLvl > 0 || hasObsidian;
+  // Защита боссов (стимулирует подбор веток, не блокирует прохождение)
+  let bossMit = 1.0;
   if (mon.isBoss) {
-    if (save.floor === 10 && critCount === 0 && !armorBypass) bossMitigation = 0.80;
-    else if (save.floor === 15 && !armorBypass) bossMitigation = 0.75;
-    else if (save.floor === 20 && critCount === 0 && !comboLabel) bossMitigation = 0.80;
-    else if (save.floor === 25 && runeCount === 0) bossMitigation = 0.80;
+    if (save.floor === 10 && !hasPierce && critCount === 0) bossMit = 0.78;
+    else if (save.floor === 15 && !hasPierce) bossMit = 0.72;
+    else if (save.floor === 20 && critCount === 0 && comboAdd === 0) bossMit = 0.75;
+    else if (save.floor === 25 && runeCount === 0 && !hasAstral) bossMit = 0.75;
   }
 
-  const totalDamage = Math.max(
-    1,
-    Math.round(rawDmg * comboMult * clashMul * veilMul * chrPowerMul * bossMitigation)
-  );
+  const totalDamage = Math.max(1, Math.round(rollSum * globalMul * chrPower * eventDmgMul * bossMit));
+  const finalExplodeDmg = explodeTotalDmg > 0 ? Math.max(1, Math.round(explodeTotalDmg * chrPower * eventDmgMul)) : 0;
 
-  // Золотой фонтан Плута при крите прямо во время боя
-  let critGold = 0;
-  if (critCount > 0 && (save.talents.rogue_greed || 0) > 0) {
-    critGold = Math.max(1, Math.round(getGoldReward(save.floor) * 0.18 * critCount));
-  }
-
-  // Разряд Молнии Архимага (полностью игнорирует броню босса!)
+  // Молния Архимага
   let lightningDmg = 0;
-  const boltLvl = save.talents.mage_bolt || 0;
-  if (boltLvl > 0 && runeCount > 0) {
-    save.manaCharges = (save.manaCharges || 0) + runeCount;
+  if (boltLvl > 0 && manaGain > 0) {
+    save.manaCharges = (save.manaCharges || 0) + manaGain;
     if (save.manaCharges >= 5) {
       save.manaCharges -= 5;
-      const boltMul = 2.5 + (boltLvl - 1) * 0.9;
-      lightningDmg = Math.max(2, Math.round((totalDamage / bossMitigation) * boltMul));
+      const boltMul = 1.1 + boltLvl * 0.28;
+      lightningDmg = Math.max(2, Math.round((totalDamage / bossMit) * boltMul));
     }
   }
 
-  // Эхо Хроники (шанс на призрачный повторный удар)
+  // Эхо Хроники
   const echoLvl = save.chronicleUpg.chr_echo || 0;
-  const triggerEcho = echoLvl > 0 && Math.random() < Math.min(0.9, echoLvl * 0.18);
+  const triggerEcho = echoLvl > 0 && Math.random() < Math.min(0.75, echoLvl * 0.15);
+  const echoDmg = triggerEcho ? Math.max(1, Math.round(totalDamage * 0.75)) : 0;
+
+  const isAllOnes = n >= 2 && fumbleCount === n;
+  const isCritAndFumble = critCount > 0 && fumbleCount > 0;
+  const isCrush = (clashLvl > 0 || heavyCount > 0) && diceHits >= 2 && heavyCount > 0;
+
+  let topTag = "";
+  if (isCritAndFumble) topTag = "КРИТ + ПРОВАЛ!";
+  else if (critCount > 0) topTag = "КРИТ!";
+  else if (comboLabel) topTag = comboLabel;
+  else if (isCrush) topTag = "ТАРАН";
+  else if (runeCount > 0) topTag = "КРУГ СИЛЫ";
 
   return {
     damage: totalDamage,
+    explodeDmg: finalExplodeDmg,
     lightningDmg,
-    critGold,
-    triggerEcho,
+    echoDmg,
+    bonusGold,
+    bloodstoneStoleRoll,
     hasCrit: critCount > 0,
     hasFumble: fumbleCount > 0 && critCount === 0,
-    isCrush: clashLvl > 0 && diceHits >= 2 && heavyCount > 0,
+    isCritAndFumble,
+    isAllOnes,
+    isCrush,
+    aetherShifted,
     runeCount,
     comboLabel,
-    topTag: critCount > 0 ? "КРИТ!" : comboLabel || (clashMul > 1.3 ? "УДАРНАЯ ВОЛНА" : runeCount > 0 ? "КРУГ СИЛЫ" : "")
+    topTag
   };
 }
 
-// --- КОНТРОЛЛЕР МАСТЕРА ПОДЗЕМЕЛИЙ (DM) ---
+// --- ОЧЕРЕДЬ РЕПЛИК МАСТЕРА (НИ ОДНА СЮЖЕТНАЯ ФРАЗА НЕ ПРОПАДЁТ!) ---
 class DungeonMasterUI {
-  constructor({ barEl, textEl, moodEl, audio }) {
+  constructor({ barEl, textEl, moodEl, nextBadgeEl, audio }) {
     this.barEl = barEl;
     this.textEl = textEl;
     this.moodEl = moodEl;
+    this.nextBadgeEl = nextBadgeEl;
     this.audio = audio;
 
-    this.fullText = "";
+    this.queue = [];
+    this.current = null;
     this.charIdx = 0;
-    this.mood = "narrative";
     this.typeTimer = null;
     this.lastCasualTime = 0;
-    this.lastPriorityUntil = 0;
+    this.lastText = "";
+    this.lockedByPriority = false;
   }
 
-  say(text, mood = "narrative", priority = false) {
-    const now = performance.now();
-    if (!priority) {
-      if (now < this.lastPriorityUntil) return;
-      if (now - this.lastCasualTime < 3400) return;
-      this.lastCasualTime = now;
+  _updateBadge() {
+    if (!this.nextBadgeEl) return;
+    if (this.queue.length > 0) {
+      this.nextBadgeEl.style.display = "inline-flex";
+      this.nextBadgeEl.textContent = this.queue.length > 1 ? `далее (${this.queue.length}) ▶` : "далее ▶";
     } else {
-      this.lastPriorityUntil = now + 4200;
+      this.nextBadgeEl.style.display = "none";
     }
+  }
 
+  _startItem(item) {
     clearInterval(this.typeTimer);
-    this.fullText = text;
+    this.current = item;
     this.charIdx = 0;
-    this.mood = mood;
+    this.lockedByPriority = !!item.priority;
+    this.lastText = item.text;
     this.textEl.textContent = "";
 
-    this.barEl.className = `dm-bar mood-${mood}`;
+    const mood = item.mood || "narrative";
+    this.barEl.className = `dm-bar mood-${mood}` + (this.queue.length > 0 ? " has-more" : "");
     this.moodEl.className = `dm-avatar mood-${mood}`;
+    this._updateBadge();
 
     this.typeTimer = setInterval(() => {
-      if (this.charIdx >= this.fullText.length) {
+      if (!this.current || this.charIdx >= this.current.text.length) {
         clearInterval(this.typeTimer);
         this.typeTimer = null;
         return;
       }
-      const step = this.fullText.length > 90 ? 2 : 1;
-      const sliceEnd = Math.min(this.fullText.length, this.charIdx + step);
-      const ch = this.fullText.charCodeAt(this.charIdx);
-      this.charIdx = sliceEnd;
-      this.textEl.textContent = this.fullText.slice(0, this.charIdx);
+      const step = this.current.text.length > 95 ? 2 : 1;
+      const ch = this.current.text.charCodeAt(this.charIdx);
+      this.charIdx = Math.min(this.current.text.length, this.charIdx + step);
+      this.textEl.textContent = this.current.text.slice(0, this.charIdx);
 
       if (this.charIdx % 3 === 0 && ch > 32) {
-        this.audio.playDMSyllable(this.mood, ch);
+        this.audio.playDMSyllable(mood, ch);
       }
-    }, 24);
+    }, 22);
   }
 
-  finishNow() {
-    if (this.typeTimer) {
+  // Показать сюжетную последовательность (каждая реплика ждёт тапа, ничего не обрывается!)
+  saySequence(items) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const normalized = items.map((it) =>
+      typeof it === "string"
+        ? { text: it, mood: "narrative", priority: true }
+        : { text: it.text, mood: it.mood || "narrative", priority: true }
+    );
+
+    if (this.lockedByPriority && this.current) {
+      this.queue.push(...normalized);
+      this.barEl.classList.add("has-more");
+      this._updateBadge();
+    } else {
+      const first = normalized.shift();
+      this.queue = normalized;
+      this._startItem(first);
+    }
+  }
+
+  say(text, mood = "narrative", priority = false) {
+    if (!text) return;
+    if (priority) {
+      this.saySequence([{ text, mood, priority: true }]);
+      return;
+    }
+    // Обычные реплики в бою никогда не затирают непрочитанные сюжетные!
+    if (this.lockedByPriority || this.queue.length > 0) return;
+    const now = performance.now();
+    if (now - this.lastCasualTime < 2200) return;
+    this.lastCasualTime = now;
+    this._startItem({ text, mood, priority: false });
+  }
+
+  sayFromPool(pool, mood = "narrative", priority = false) {
+    const line = pickNonRepeat(pool, this.lastText);
+    this.say(line, mood, priority);
+  }
+
+  // Сброс блокировки приоритета, когда игрок делает новый бросок (если очередь уже пуста!)
+  onPlayerAction() {
+    if (this.queue.length === 0 && !this.typeTimer) {
+      this.lockedByPriority = false;
+    }
+  }
+
+  handleTap() {
+    if (this.typeTimer && this.current) {
       clearInterval(this.typeTimer);
       this.typeTimer = null;
-      this.textEl.textContent = this.fullText;
-      this.charIdx = this.fullText.length;
+      this.charIdx = this.current.text.length;
+      this.textEl.textContent = this.current.text;
+      return;
+    }
+    if (this.queue.length > 0) {
+      const next = this.queue.shift();
+      this._startItem(next);
+    } else {
+      this.lockedByPriority = false;
+      this.barEl.classList.remove("has-more");
+      this._updateBadge();
     }
   }
 }
 
-// --- ИНИЦИАЛИЗАЦИЯ СОСТОЯНИЯ И DOM ---
+// --- СОСТОЯНИЕ И DOM ---
 const audio = new AudioEngine();
 const storage = new StorageManager();
 
@@ -380,10 +530,10 @@ audio.setMuted(save.muted);
 
 let isRolling = false;
 let pendingPoolSync = false;
-let autoTimer = null;
 let watchdogTimer = null;
 let activeDrawer = null; // null | "forge" | "talents" | "chronicle"
-let lastVisualChapterKey = "";
+let activeEvent = null;
+let lastVisualKey = "";
 
 const ui = {
   goldVal: document.getElementById("gold-val"),
@@ -392,7 +542,6 @@ const ui = {
   helpBtn: document.getElementById("help-btn"),
   muteBtn: document.getElementById("mute-btn"),
 
-  // 2D-сцена и её оверлей
   stage2dCanvas: document.getElementById("stage2d-canvas"),
   chapterLabel: document.getElementById("chapter-label"),
   floorLabel: document.getElementById("floor-label"),
@@ -400,6 +549,7 @@ const ui = {
   floorNextBtn: document.getElementById("floor-next-btn"),
   bossChallengeBtn: document.getElementById("boss-challenge-btn"),
   manaPill: document.getElementById("mana-pill"),
+  buffPill: document.getElementById("buff-pill"),
   bossTimerPill: document.getElementById("boss-timer-pill"),
   monsterName: document.getElementById("monster-name"),
   monsterProgressTag: document.getElementById("monster-progress-tag"),
@@ -407,17 +557,13 @@ const ui = {
   monsterHpText: document.getElementById("monster-hp-text"),
   monsterReward: document.getElementById("monster-reward"),
 
-  // Полоса Мастера
   dmBar: document.getElementById("dm-bar"),
   dmAvatar: document.getElementById("dm-avatar"),
   dmText: document.getElementById("dm-text"),
+  dmNextBadge: document.getElementById("dm-next-badge"),
 
-  // Подсказка на 3D-столе
   swipeHint: document.getElementById("swipe-hint"),
-
-  // Нижняя панель
   rollBtn: document.getElementById("roll-btn"),
-  autoBtn: document.getElementById("auto-btn"),
   tabForge: document.getElementById("tab-forge"),
   tabTalents: document.getElementById("tab-talents"),
   tabChronicle: document.getElementById("tab-chronicle"),
@@ -425,13 +571,16 @@ const ui = {
   dotTalents: document.getElementById("dot-talents"),
   dotChronicle: document.getElementById("dot-chronicle"),
 
-  // Выдвижная панель
   drawer: document.getElementById("drawer"),
   drawerTitle: document.getElementById("drawer-title"),
   drawerBody: document.getElementById("drawer-body"),
   drawerClose: document.getElementById("drawer-close"),
 
-  // Модалка справки
+  eventModal: document.getElementById("event-modal"),
+  eventTitle: document.getElementById("event-title"),
+  eventDesc: document.getElementById("event-desc"),
+  eventChoices: document.getElementById("event-choices"),
+
   helpModal: document.getElementById("help-modal"),
   helpClose: document.getElementById("help-close")
 };
@@ -441,6 +590,7 @@ const dm = new DungeonMasterUI({
   barEl: ui.dmBar,
   textEl: ui.dmText,
   moodEl: ui.dmAvatar,
+  nextBadgeEl: ui.dmNextBadge,
   audio
 });
 
@@ -449,7 +599,11 @@ function canAffordForge() {
   for (const d of save.dice) {
     const ec = getEvolveCost(d);
     if (typeof ec === "number" && save.gold >= ec) return true;
-    if (save.gold >= getReforgeCost(d)) return true;
+    const nextMats = (MATERIAL_META[d.material] && MATERIAL_META[d.material].next) || [];
+    for (const nm of nextMats) {
+      const rc = getReforgeCost(d, nm);
+      if (typeof rc === "number" && save.gold >= rc) return true;
+    }
   }
   return false;
 }
@@ -474,24 +628,24 @@ function canAffordChronicle() {
 function syncVisuals() {
   const ch = getChapterForFloor(save.floor);
   const mon = getMonsterForFloor(save.floor);
-  const rMult = getRuneMult();
-  const rLabel = `×${rMult.toFixed(2).replace(/\.?0+$/, "")}`;
+  const rLabel = `×${getRuneMult().toFixed(2).replace(/\.?0+$/, "")}`;
   const key = `${ch.id}_${rLabel}`;
 
-  if (key !== lastVisualChapterKey) {
-    lastVisualChapterKey = key;
+  if (key !== lastVisualKey) {
+    lastVisualKey = key;
     tray.setChapter(ch, rLabel);
     audio.setChapterAmbient(ch.id);
+  }
+  if (save.floor === 30 && save.boss30Phase2) {
+    tray.setGravity(-18);
   }
   tray.setRuneRadiusScale((save.talents.mage_circle || 0) >= 3 ? 1.22 : 1.0);
   stage2d.setScene(ch.id, mon);
 }
 
 function syncDicePoolSafely() {
-  if (isRolling) {
-    // Ключевой фикс: не ломаем текущий бросок! Применим обновлённые кости сразу после приземления
-    pendingPoolSync = true;
-  } else {
+  if (isRolling) pendingPoolSync = true;
+  else {
     pendingPoolSync = false;
     tray.setDicePool(save.dice);
   }
@@ -508,32 +662,40 @@ function renderHUD() {
   ui.shardsPill.style.display = showShards ? "flex" : "none";
   ui.shardsVal.textContent = formatNum(save.shards);
 
-  // Шапка сцены
   ui.chapterLabel.textContent = `${ch.num} • ${ch.name}`;
   ui.chapterLabel.style.color = ch.accent;
   ui.floorLabel.textContent = `Эт. ${save.floor}`;
   ui.floorPrevBtn.disabled = save.floor <= 1;
   ui.floorNextBtn.disabled = save.floor >= save.maxFloor;
 
-  // Кнопка возврата к Боссу после отступления
-  const showBossBtn = save.bossPendingFloor > 0 && save.floor !== save.bossPendingFloor && save.bossPendingFloor <= save.maxFloor;
+  const showBossBtn =
+    save.bossPendingFloor > 0 && save.floor !== save.bossPendingFloor && save.bossPendingFloor <= save.maxFloor;
   ui.bossChallengeBtn.style.display = showBossBtn ? "inline-flex" : "none";
 
-  // Индикатор Сферы Маны (Путь Архимага)
   const hasBolt = (save.talents.mage_bolt || 0) > 0;
   ui.manaPill.style.display = hasBolt ? "inline-flex" : "none";
   if (hasBolt) ui.manaPill.textContent = `⚡ ${save.manaCharges || 0}/5`;
 
-  // Таймер Босса
+  // Активные баффы от D&D-событий
+  const buffParts = [];
+  if ((save.buffFuryRolls || 0) > 0) buffParts.push(`🔥 +75% (${save.buffFuryRolls})`);
+  if ((save.buffCritRolls || 0) > 0) buffParts.push(`🧪 Крит (${save.buffCritRolls})`);
+  if ((save.bossPrepBonus || 0) > 0) buffParts.push(`📜 +${save.bossPrepBonus} ход босс`);
+  if (buffParts.length > 0) {
+    ui.buffPill.style.display = "inline-flex";
+    ui.buffPill.textContent = buffParts[0];
+  } else {
+    ui.buffPill.style.display = "none";
+  }
+
   if (mon.isBoss) {
     ui.bossTimerPill.style.display = "inline-flex";
-    ui.bossTimerPill.textContent = `⏳ ${save.bossRollsLeft}/${mon.bossRolls} • ${mon.bossTrait}`;
+    ui.bossTimerPill.textContent = `⏳ ${save.bossRollsLeft} • ${mon.bossTrait}`;
     ui.bossTimerPill.classList.toggle("danger", save.bossRollsLeft <= 2);
   } else {
     ui.bossTimerPill.style.display = "none";
   }
 
-  // Монстр и ХП
   ui.monsterName.textContent = mon.name;
   ui.monsterProgressTag.textContent = mon.isBoss ? "БОСС" : `${save.killsOnFloor}/3`;
   ui.monsterProgressTag.className = "m-tag" + (mon.isBoss ? " boss" : "");
@@ -544,26 +706,20 @@ function renderHUD() {
   ui.monsterHpText.textContent = `${formatNum(save.monsterHp)} / ${formatNum(save.monsterMaxHp)}`;
   ui.monsterReward.textContent = `+${formatNum(getGoldReward(save.floor))} 🪙`;
 
-  // Постепенное открытие вкладок
-  ui.tabTalents.style.display = save.maxFloor >= 2 || save.totalGoldEarned >= 16 ? "flex" : "none";
+  ui.tabTalents.style.display = save.maxFloor >= 2 || save.totalGoldEarned >= 18 ? "flex" : "none";
   ui.tabChronicle.style.display = save.maxFloor >= 15 || save.chronicles > 0 ? "flex" : "none";
 
   ui.dotForge.style.display = canAffordForge() ? "block" : "none";
   ui.dotTalents.style.display = canAffordTalents() ? "block" : "none";
   ui.dotChronicle.style.display = canAffordChronicle() ? "block" : "none";
 
-  const hasAuto = (save.talents.auto_roll || 0) > 0;
-  ui.autoBtn.style.display = hasAuto ? "flex" : "none";
-  ui.autoBtn.classList.toggle("on", hasAuto && save.autoEnabled);
-  ui.autoBtn.textContent = save.autoEnabled ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
-
-  ui.rollBtn.disabled = isRolling;
-  ui.rollBtn.textContent = isRolling ? "БРОСОК..." : "БРОСИТЬ";
+  ui.rollBtn.disabled = isRolling || !!activeEvent;
+  ui.rollBtn.textContent = isRolling ? "БРОСОК..." : "БРОСИТЬ КОСТИ";
 
   if (activeDrawer) renderDrawerContent();
 }
 
-// --- ВЫДВИЖНАЯ ПАНЕЛЬ (КУЗНИЦА / ТАЛАНТЫ / ХРОНИКА) ---
+// --- ВЫДВИЖНАЯ ПАНЕЛЬ (КУЗНИЦА С ВЕТКАМИ МАТЕРИАЛОВ / ТАЛАНТЫ / ХРОНИКА) ---
 function openDrawer(tab) {
   audio.unlock();
   audio.haptic("light");
@@ -589,7 +745,7 @@ function closeDrawer() {
 
 function renderDrawerContent() {
   if (activeDrawer === "forge") {
-    ui.drawerTitle.textContent = `КУЗНИЦА КОСТЕЙ (${save.dice.length}/${MAX_DICE})`;
+    ui.drawerTitle.textContent = `КУЗНИЦА (${save.dice.length}/${MAX_DICE})`;
     let html = "";
 
     if (save.dice.length < MAX_DICE) {
@@ -599,7 +755,7 @@ function renderDrawerContent() {
         <div class="upg-row highlight">
           <div class="upg-info">
             <div class="upg-title">+ Новая кость (d4 • Дуб)</div>
-            <div class="upg-desc">Больше костей на столе — чаще столкновения, комбо и попадания в круг!</div>
+            <div class="upg-desc">Добавь в мешочек и выкуй в любую из 3 веток материалов.</div>
           </div>
           <button class="buy-btn" data-act="buy_slot" ${canBuy ? "" : "disabled"}>${formatNum(slotCost)} 🪙</button>
         </div>
@@ -610,30 +766,60 @@ function renderDrawerContent() {
       const dm = DICE_META[d.type];
       const mm = MATERIAL_META[d.material];
 
+      // Кнопка Огранки (грани)
       const fIdx = DICE_TYPES.indexOf(d.type);
       const nextFaceKey = fIdx < DICE_TYPES.length - 1 ? DICE_TYPES[fIdx + 1] : null;
       const evCost = getEvolveCost(d);
 
-      const mIdx = MATERIAL_ORDER.indexOf(d.material);
-      const nextMatKey = mIdx < MATERIAL_ORDER.length - 1 ? MATERIAL_ORDER[mIdx + 1] : null;
-      const rfCost = getReforgeCost(d);
-
-      let evBtnHtml = `<button class="mini-buy" disabled>МАКС</button>`;
+      let evBtnHtml = `<button class="mini-buy" disabled>Грани: МАКС</button>`;
       if (nextFaceKey) {
         if (evCost && evCost.locked) {
-          evBtnHtml = `<button class="mini-buy" disabled>Хроника ${evCost.needChronicle}+</button>`;
+          evBtnHtml = `<button class="mini-buy" disabled>${DICE_META[nextFaceKey].label} (Хроника ${evCost.needChronicle}+)</button>`;
         } else {
           evBtnHtml = `<button class="mini-buy" data-act="evolve" data-id="${d.id}" ${save.gold >= evCost ? "" : "disabled"}>
-            → ${DICE_META[nextFaceKey].label} <span>${formatNum(evCost)} 🪙</span>
+            Грани → ${DICE_META[nextFaceKey].label} <span>${formatNum(evCost)} 🪙</span>
           </button>`;
         }
       }
 
-      let rfBtnHtml = `<button class="mini-buy" disabled>МАКС</button>`;
-      if (nextMatKey) {
-        rfBtnHtml = `<button class="mini-buy" data-act="reforge" data-id="${d.id}" ${save.gold >= rfCost ? "" : "disabled"}>
-          → ${MATERIAL_META[nextMatKey].name} <span>${formatNum(rfCost)} 🪙</span>
-        </button>`;
+      // Кнопки перековки материала (1 кнопка или развилка на 3 ветки для Дуба!)
+      const nextMats = mm.next || [];
+      let matBlockHtml = "";
+      if (nextMats.length > 1) {
+        const branchBtns = nextMats
+          .map((mk) => {
+            const tm = MATERIAL_META[mk];
+            const br = BRANCH_LABELS[tm.branch] || { color: "#f3cd66" };
+            const cost = getReforgeCost(d, mk);
+            const canBuy = typeof cost === "number" && save.gold >= cost;
+            return `
+              <button class="branch-btn" data-act="reforge" data-id="${d.id}" data-mat="${mk}" ${canBuy ? "" : "disabled"} style="border-color:${br.color}66">
+                <div class="br-top"><span class="die-dot" style="background:${tm.swatch}"></span>${tm.name}</div>
+                <div class="br-fx" style="color:${br.color}">${tm.effectName}</div>
+                <div class="br-cost">${formatNum(cost)} 🪙</div>
+              </button>
+            `;
+          })
+          .join("");
+        matBlockHtml = `
+          <div class="branch-label">Выбери ветку перековки:</div>
+          <div class="branch-grid">${branchBtns}</div>
+        `;
+      } else if (nextMats.length === 1) {
+        const mk = nextMats[0];
+        const tm = MATERIAL_META[mk];
+        const cost = getReforgeCost(d, mk);
+        let btnHtml;
+        if (cost && cost.locked) {
+          btnHtml = `<button class="mini-buy" disabled>→ ${tm.name} (Хроника ${cost.needChronicle}+)</button>`;
+        } else {
+          btnHtml = `<button class="mini-buy" data-act="reforge" data-id="${d.id}" data-mat="${mk}" ${save.gold >= cost ? "" : "disabled"}>
+            → ${tm.name} <span>${formatNum(cost)} 🪙</span>
+          </button>`;
+        }
+        matBlockHtml = `<div class="die-card-btns">${evBtnHtml}${btnHtml}</div>`;
+      } else {
+        matBlockHtml = `<div class="die-card-btns">${evBtnHtml}<button class="mini-buy" disabled>Материал: МАКС</button></div>`;
       }
 
       html += `
@@ -641,12 +827,11 @@ function renderDrawerContent() {
           <div class="die-card-head">
             <span class="die-dot" style="background:${mm.swatch}"></span>
             <b>#${idx + 1} ${dm.label} • ${mm.name}</b>
-            <span class="die-sub">${mm.bonusShort}</span>
+            <span class="die-fx-pill">${mm.effectName}</span>
           </div>
-          <div class="die-card-btns">
-            ${evBtnHtml}
-            ${rfBtnHtml}
-          </div>
+          <div class="die-card-desc">${mm.bonusShort}</div>
+          ${nextMats.length > 1 ? `<div class="die-card-single">${evBtnHtml}</div>` : ""}
+          ${matBlockHtml}
         </div>
       `;
     });
@@ -681,10 +866,10 @@ function renderDrawerContent() {
     const pending = getPendingShards();
     const nextUnlock =
       save.chronicles === 0
-        ? "Первая Хроника откроет в Кузнице <b>4D Тессеракт</b>!"
+        ? "Первая Хроника откроет <b>материалы 3-го тира</b> (Метеорит, Гелиотроп, Астрал) и <b>4D Тессеракт</b>!"
         : save.chronicles === 1
           ? "Вторая Хроника откроет <b>5D Сингулярность</b>!"
-          : "Все измерения открыты — усиливай Память Кампаний и покоряй Бесконечность.";
+          : "Все запретные грани и материалы открыты — усиливай Память Кампаний.";
 
     let html = `
       <div class="ascend-box">
@@ -748,7 +933,7 @@ ui.drawerBody.addEventListener("click", (e) => {
       audio.playAscend();
       if (!save.seenHypers.includes(nextType)) {
         save.seenHypers.push(nextType);
-        dm.say(DM_LINES.hyperForge[nextType], "awe", true);
+        dm.saySequence(DM_LINES.hyperForge[nextType]);
       }
     } else {
       audio.playUpgrade();
@@ -758,17 +943,19 @@ ui.drawerBody.addEventListener("click", (e) => {
     renderHUD();
   } else if (act === "reforge") {
     const die = save.dice.find((d) => String(d.id) === btn.dataset.id);
-    if (!die) return;
-    const cost = getReforgeCost(die);
-    if (save.gold < cost) return;
+    const targetMat = btn.dataset.mat;
+    if (!die || !targetMat || !MATERIAL_META[targetMat]) return;
+    const cost = getReforgeCost(die, targetMat);
+    if (typeof cost !== "number" || save.gold < cost) return;
     save.gold -= cost;
-    const nextMat = MATERIAL_ORDER[MATERIAL_ORDER.indexOf(die.material) + 1];
-    die.material = nextMat;
-    audio.playUpgrade();
+    die.material = targetMat;
 
-    if (!save.seenMaterials.includes(nextMat) && DM_LINES.materialForge[nextMat]) {
-      save.seenMaterials.push(nextMat);
-      dm.say(DM_LINES.materialForge[nextMat], nextMat === "aether" ? "awe" : "hype", true);
+    if (MATERIAL_META[targetMat].tier === 3) audio.playAscend();
+    else audio.playUpgrade();
+
+    if (!save.seenMaterials.includes(targetMat) && DM_LINES.materialForge[targetMat]) {
+      save.seenMaterials.push(targetMat);
+      dm.say(DM_LINES.materialForge[targetMat], MATERIAL_META[targetMat].tier >= 2 ? "awe" : "hype", true);
     }
 
     syncDicePoolSafely();
@@ -786,7 +973,6 @@ ui.drawerBody.addEventListener("click", (e) => {
     syncVisuals();
     storage.save(save);
     renderHUD();
-    scheduleAutoRoll();
   } else if (act === "chr_upg") {
     const upg = CHRONICLE_UPGRADES.find((u) => u.id === btn.dataset.id);
     if (!upg) return;
@@ -801,7 +987,6 @@ ui.drawerBody.addEventListener("click", (e) => {
   } else if (act === "do_chronicle") {
     const gain = getPendingShards();
     if (gain <= 0) return;
-    clearTimeout(autoTimer);
     clearTimeout(watchdogTimer);
     isRolling = false;
     pendingPoolSync = false;
@@ -811,7 +996,7 @@ ui.drawerBody.addEventListener("click", (e) => {
     const keepUpg = { ...save.chronicleUpg };
     const keepChronicles = (save.chronicles || 0) + 1;
     const keepMuted = save.muted;
-    const startGold = (keepUpg.chr_gold || 0) * 28;
+    const startGold = (keepUpg.chr_gold || 0) * 32;
 
     save = createInitialSave();
     save.shards = keepShards;
@@ -820,55 +1005,209 @@ ui.drawerBody.addEventListener("click", (e) => {
     save.muted = keepMuted;
     save.gold = startGold;
 
-    lastVisualChapterKey = "";
+    lastVisualKey = "";
     syncVisuals();
     tray.setDicePool(save.dice);
     tray.celebrateBurst();
     storage.save(save);
     renderHUD();
     closeDrawer();
-    dm.say(pickRandom(DM_LINES.chronicleStart), "awe", true);
+    dm.sayFromPool(DM_LINES.chronicleStart, "awe", true);
   }
+});
+
+// --- ИНТЕРАКТИВНЫЕ D&D-СОБЫТИЯ ОТ МАСТЕРА ---
+function maybeTriggerEvent() {
+  if (activeEvent || activeDrawer) return false;
+  if (save.floor < 2 || save.floor % 5 === 0) return false;
+  if ((save.killsSinceEvent || 0) < 4) return false;
+
+  save.killsSinceEvent = 0;
+  const pool = DND_EVENTS.filter((ev) => ev.id !== save.lastEventId);
+  const picked = pool[Math.floor(Math.random() * pool.length)] || DND_EVENTS[0];
+  save.lastEventId = picked.id;
+  activeEvent = picked;
+
+  audio.playEvent();
+  ui.eventTitle.textContent = picked.title;
+  ui.eventDesc.textContent = picked.dmIntro;
+  ui.eventChoices.innerHTML = picked.choices
+    .map(
+      (c, idx) => `
+        <button class="event-choice-btn" data-idx="${idx}">
+          <div class="ec-label">${c.label}</div>
+          <div class="ec-desc">${c.desc}</div>
+        </button>
+      `
+    )
+    .join("");
+  ui.eventModal.classList.add("open");
+  renderHUD();
+  return true;
+}
+
+ui.eventChoices.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-idx]");
+  if (!btn || !activeEvent) return;
+  audio.unlock();
+  const choice = activeEvent.choices[Number(btn.dataset.idx)];
+  if (!choice) return;
+
+  const baseG = getGoldReward(save.floor);
+  let dmText = "";
+  let dmMood = "narrative";
+
+  if (choice.kind === "gamble_gold") {
+    const stake = Math.floor(save.gold * 0.2);
+    if (Math.random() < 0.65) {
+      const win = Math.max(Math.round(baseG * 1.1), stake * 2);
+      save.gold += win;
+      save.totalGoldEarned += win;
+      stage2d.triggerGoldBurst(`+${formatNum(win)} 🪙`, 14);
+      audio.playKill(false);
+      dmText = `Невероятно, но гоблин не соврал! Ты в плюсе на +${formatNum(win)} золота.`;
+      dmMood = "hype";
+    } else {
+      save.gold = Math.max(0, save.gold - stake);
+      audio.playBossAttack();
+      dmText = stake > 0
+        ? `В мешке оказалась дохлая репа. Гоблин испарился вместе с твоими ${formatNum(stake)} монетами. Классика!`
+        : "Гоблин заглянул в твой пустой кошелёк, вздохнул и сбежал из жалости.";
+      dmMood = "mock";
+    }
+  } else if (choice.kind === "safe_gold") {
+    const g = Math.max(2, Math.round(baseG * 0.25));
+    save.gold += g; save.totalGoldEarned += g;
+    stage2d.triggerGoldBurst(`+${formatNum(g)} 🪙`, 6);
+    audio.playUpgrade();
+    dmText = `Осторожный выбор: +${formatNum(g)} золота без лишних приключений.`;
+  } else if (choice.kind === "medium_gold") {
+    const g = Math.max(4, Math.round(baseG * 0.65));
+    save.gold += g; save.totalGoldEarned += g;
+    stage2d.triggerGoldBurst(`+${formatNum(g)} 🪙`, 10);
+    audio.playUpgrade();
+    dmText = `Надёжный карманный доход: +${formatNum(g)} золота.`;
+  } else if (choice.kind === "big_gold") {
+    const g = Math.max(6, Math.round(baseG * 0.95));
+    save.gold += g; save.totalGoldEarned += g;
+    stage2d.triggerGoldBurst(`+${formatNum(g)} 🪙`, 12);
+    audio.playKill(false);
+    dmText = `Ну и жадность... ладно, +${formatNum(g)} золота твои.`;
+    dmMood = "mock";
+  } else if (choice.kind === "buff_fury") {
+    save.buffFuryRolls = (save.buffFuryRolls || 0) + 3;
+    audio.playAscend();
+    tray.pulseRune(1.5);
+    dmText = "Алтарь вспыхнул! Следующие 3 броска бьют на +75% сильнее.";
+    dmMood = "hype";
+  } else if (choice.kind === "buff_crit") {
+    save.buffCritRolls = (save.buffCritRolls || 0) + 4;
+    audio.playAscend();
+    tray.pulseRune(1.4);
+    dmText = "Кости пропитались алхимией! 4 броска с диким шансом крита и +40% урона.";
+    dmMood = "hype";
+  } else if (choice.kind === "free_evolve") {
+    const maxAllowedIdx = save.chronicles >= 2 ? 7 : save.chronicles >= 1 ? 6 : 5;
+    const candidates = save.dice
+      .filter((d) => DICE_TYPES.indexOf(d.type) < maxAllowedIdx)
+      .sort((a, b) => DICE_TYPES.indexOf(a.type) - DICE_TYPES.indexOf(b.type));
+    if (candidates.length > 0) {
+      const target = candidates[0];
+      const oldL = DICE_META[target.type].label;
+      target.type = DICE_TYPES[DICE_TYPES.indexOf(target.type) + 1];
+      const newL = DICE_META[target.type].label;
+      syncDicePoolSafely();
+      audio.playAscend();
+      dmText = `Бесплатная огранка! Кость ${oldL} стала ${newL}. Можешь поблагодарить безымянного кузнеца.`;
+      dmMood = "hype";
+    } else {
+      const g = Math.max(8, Math.round(baseG * 1.2));
+      save.gold += g; save.totalGoldEarned += g;
+      stage2d.triggerGoldBurst(`+${formatNum(g)} 🪙`, 14);
+      audio.playKill(false);
+      dmText = `Твои кости и так на пределе — забирай +${formatNum(g)} золота компенсации!`;
+      dmMood = "awe";
+    }
+  } else if (choice.kind === "chest_gamble") {
+    if (Math.random() < 0.70) {
+      const g = Math.max(8, Math.round(baseG * 1.5));
+      save.gold += g; save.totalGoldEarned += g;
+      stage2d.triggerGoldBurst(`+${formatNum(g)} 🪙`, 16);
+      audio.playKill(false);
+      dmText = `Замок поддался! Внутри +${formatNum(g)} золота и ни одного мимика.`;
+      dmMood = "hype";
+    } else {
+      const loss = Math.floor(save.gold * 0.15);
+      save.gold = Math.max(0, save.gold - loss);
+      audio.playBossAttack();
+      dmText = `Щёлк! Игла-ловушка и минус ${formatNum(loss)} золота. Я же говорил «почти обещал»!`;
+      dmMood = "mock";
+    }
+  } else if (choice.kind === "chest_safe") {
+    const g = Math.max(3, Math.round(baseG * 0.4));
+    save.gold += g; save.totalGoldEarned += g;
+    if ((save.talents.mage_bolt || 0) > 0) save.manaCharges = 5;
+    stage2d.triggerGoldBurst(`+${formatNum(g)} 🪙`, 8);
+    audio.playUpgrade();
+    dmText = `Аккуратная работа: +${formatNum(g)} золота` + ((save.talents.mage_bolt || 0) > 0 ? " и полная Сфера Маны!" : ".");
+  } else if (choice.kind === "boss_prep") {
+    save.bossPrepBonus = Math.min(4, (save.bossPrepBonus || 0) + 2);
+    audio.playUpgrade();
+    dmText = "Заметки изучены! В следующем бою с боссом у тебя будет +2 лишних броска.";
+    dmMood = "hype";
+  }
+
+  activeEvent = null;
+  ui.eventModal.classList.remove("open");
+  if (dmText) dm.say(dmText, dmMood, true);
+  storage.save(save);
+  renderHUD();
 });
 
 // --- ПЕРЕХОД ПО ЭТАЖАМ ---
 function goToFloor(targetFloor, announceBoss = true) {
   save.floor = Math.max(1, Math.min(save.maxFloor, targetFloor));
   save.killsOnFloor = 0;
+  save.boss30Phase2 = false;
+  save.bloodstoneUsedThisBoss = false;
+
   const mon = getMonsterForFloor(save.floor);
   save.monsterHp = mon.hp;
   save.monsterMaxHp = mon.hp;
-  save.bossRollsLeft = mon.isBoss ? mon.bossRolls : 0;
 
-  if (mon.isBoss && save.bossPendingFloor === save.floor) {
-    save.bossPendingFloor = 0;
+  if (mon.isBoss) {
+    save.bossRollsLeft = mon.bossRolls + (save.bossPrepBonus || 0);
+    save.bossPrepBonus = 0;
+    if (save.bossPendingFloor === save.floor) save.bossPendingFloor = 0;
+  } else {
+    save.bossRollsLeft = 0;
   }
 
   const ch = getChapterForFloor(save.floor);
   if (!save.seenChapters.includes(ch.id)) {
     save.seenChapters.push(ch.id);
-    dm.say(ch.introDM, ch.id >= 5 ? "awe" : "narrative", true);
+    dm.saySequence(ch.introSeq);
   } else if (mon.isBoss && announceBoss && DM_LINES.bossEnter[save.floor]) {
-    dm.say(DM_LINES.bossEnter[save.floor], "boss", true);
+    dm.saySequence(DM_LINES.bossEnter[save.floor]);
   }
 
+  lastVisualKey = "";
   syncVisuals();
   storage.save(save);
   renderHUD();
 }
 
-// --- БОЕВОЙ ЦИКЛ, WATCHDOG И АВТОБРОСОК ---
-function triggerRoll(dirX, dirZ, power, isAuto = false) {
-  if (isRolling) return;
-  clearTimeout(autoTimer);
+// --- БОЕВОЙ ЦИКЛ (ТОЛЬКО ОСОЗНАННЫЕ БРОСКИ, БЕЗ АВТО-СПАМА) ---
+function triggerRoll(dirX, dirZ, power) {
+  if (isRolling || activeEvent) return;
   clearTimeout(watchdogTimer);
+  dm.onPlayerAction();
 
-  if (!isAuto && ui.swipeHint) ui.swipeHint.style.opacity = "0";
+  if (ui.swipeHint) ui.swipeHint.style.opacity = "0";
   isRolling = true;
   renderHUD();
-  tray.throwDice(dirX, dirZ, power, isAuto);
+  tray.throwDice(dirX, dirZ, power);
 
-  // Страховка на случай сворачивания Telegram WebView во время броска
   watchdogTimer = setTimeout(() => {
     if (isRolling) {
       isRolling = false;
@@ -877,25 +1216,11 @@ function triggerRoll(dirX, dirZ, power, isAuto = false) {
         tray.setDicePool(save.dice);
       }
       renderHUD();
-      scheduleAutoRoll();
     }
-  }, 5400);
+  }, 4600);
 }
 
-function scheduleAutoRoll() {
-  clearTimeout(autoTimer);
-  const lvl = save.talents.auto_roll || 0;
-  if (lvl <= 0 || !save.autoEnabled || isRolling) return;
-  const delayMs = Math.max(720, Math.round((2.5 - (lvl - 1) * 0.34) * 1000));
-  autoTimer = setTimeout(() => {
-    if (!isRolling && save.autoEnabled && (save.talents.auto_roll || 0) > 0) {
-      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
-      triggerRoll(Math.cos(a), Math.sin(a), 0.96, true);
-    }
-  }, delayMs);
-}
-
-function handleMonsterDeath(mon) {
+function handleMonsterDeath(mon, wasClutchBossWin) {
   const goldGain = getGoldReward(save.floor);
   save.gold += goldGain;
   save.totalGoldEarned += goldGain;
@@ -905,11 +1230,20 @@ function handleMonsterDeath(mon) {
   if (mon.isBoss) {
     tray.celebrateBurst();
     const defeatedFloor = save.floor;
-    if (DM_LINES.bossWin[defeatedFloor]) {
-      dm.say(DM_LINES.bossWin[defeatedFloor], defeatedFloor >= 25 ? "awe" : "hype", true);
+
+    // Формируем последовательную очередь реплик Мастера (босс-финал -> интро новой главы), ничего не обрывается!
+    const seq = [];
+    if (wasClutchBossWin) {
+      seq.push({ mood: "hype", text: pickNonRepeat(DM_LINES.bossClutchWin, dm.lastText) });
     }
+    if (DM_LINES.bossWin[defeatedFloor]) {
+      seq.push(...DM_LINES.bossWin[defeatedFloor]);
+    }
+
     save.floor += 1;
     save.killsOnFloor = 0;
+    save.boss30Phase2 = false;
+    save.bloodstoneUsedThisBoss = false;
     if (save.floor > save.maxFloor) save.maxFloor = save.floor;
 
     const nextCh = getChapterForFloor(save.floor);
@@ -921,37 +1255,49 @@ function handleMonsterDeath(mon) {
 
     if (!save.seenChapters.includes(nextCh.id)) {
       save.seenChapters.push(nextCh.id);
-      setTimeout(() => {
-        dm.say(nextCh.introDM, nextCh.id >= 5 ? "awe" : "narrative", true);
-      }, 2800);
+      seq.push(...nextCh.introSeq);
     }
+    if (seq.length > 0) dm.saySequence(seq);
+
     setTimeout(() => {
+      lastVisualKey = "";
       syncVisuals();
       renderHUD();
-    }, 340);
+    }, 360);
   } else {
     save.killsOnFloor += 1;
+    save.killsSinceEvent = (save.killsSinceEvent || 0) + 1;
+
     if (save.killsOnFloor >= 3 && save.floor === save.maxFloor) {
       save.floor += 1;
       save.killsOnFloor = 0;
       save.maxFloor = save.floor;
+      save.boss30Phase2 = false;
+      save.bloodstoneUsedThisBoss = false;
+
       const nextMon = getMonsterForFloor(save.floor);
       save.monsterHp = nextMon.hp;
       save.monsterMaxHp = nextMon.hp;
-      save.bossRollsLeft = nextMon.isBoss ? nextMon.bossRolls : 0;
-      if (nextMon.isBoss && DM_LINES.bossEnter[save.floor]) {
-        dm.say(DM_LINES.bossEnter[save.floor], "boss", true);
+      if (nextMon.isBoss) {
+        save.bossRollsLeft = nextMon.bossRolls + (save.bossPrepBonus || 0);
+        save.bossPrepBonus = 0;
+        if (DM_LINES.bossEnter[save.floor]) {
+          dm.saySequence(DM_LINES.bossEnter[save.floor]);
+        }
+      } else {
+        save.bossRollsLeft = 0;
       }
     } else {
-      // На уже пройденном этаже (фарм) просто спавним следующего монстра этого же этажа
       if (save.killsOnFloor >= 3) save.killsOnFloor = 0;
       save.monsterHp = mon.hp;
       save.monsterMaxHp = mon.hp;
     }
+
     setTimeout(() => {
       syncVisuals();
       renderHUD();
-    }, 300);
+      maybeTriggerEvent();
+    }, 320);
   }
 }
 
@@ -967,7 +1313,6 @@ function handleRollComplete(payload) {
     tray.pulseRune(res.hasCrit ? 1.45 : 0.95);
   }
 
-  // Основной удар
   let totalDealt = res.damage;
   audio.playHit(res.hasCrit, res.isCrush);
   stage2d.triggerHit({
@@ -977,73 +1322,109 @@ function handleRollComplete(payload) {
     tag: res.topTag
   });
 
-  // Золотой фонтан Плута при крите
-  if (res.critGold > 0) {
-    save.gold += res.critGold;
-    save.totalGoldEarned += res.critGold;
-    stage2d.triggerGoldBurst(`+${formatNum(res.critGold)} 🪙`, 7);
+  // Золото от Янтаря / Ловких пальцев
+  if (res.bonusGold > 0) {
+    save.gold += res.bonusGold;
+    save.totalGoldEarned += res.bonusGold;
+    stage2d.triggerGoldBurst(`+${formatNum(res.bonusGold)} 🪙`, 7);
   }
 
-  // Разряд Молнии Архимага
+  // Взрывной Крит Рубина / Гелиотропа
+  if (res.explodeDmg > 0) {
+    totalDealt += res.explodeDmg;
+    setTimeout(() => {
+      audio.playExplodeCrit();
+      stage2d.triggerHit({
+        damageText: `💥 -${formatNum(res.explodeDmg)}`,
+        isExplode: true,
+        tag: res.bloodstoneStoleRoll ? "ЖАТВА +1 ХОД!" : "ВЗРЫВ КРИТА"
+      });
+      tray.addShake(0.14);
+    }, 150);
+  }
+
+  // Украденный ход Гелиотропа на боссе
+  if (res.bloodstoneStoleRoll && mon.isBoss) {
+    save.bossRollsLeft += 1;
+  }
+
+  // Молния Архимага
   if (res.lightningDmg > 0) {
     totalDealt += res.lightningDmg;
     setTimeout(() => {
       audio.playLightning();
       stage2d.triggerLightning(`-${formatNum(res.lightningDmg)}`);
       tray.addShake(0.16);
-    }, 180);
+    }, 240);
   }
 
-  // Призрачное Эхо Хроники
-  if (res.triggerEcho) {
-    totalDealt += res.damage;
+  // Эхо Хроники
+  if (res.echoDmg > 0) {
+    totalDealt += res.echoDmg;
     setTimeout(() => {
       audio.playHit(false, false);
       stage2d.triggerHit({
-        damageText: `-${formatNum(res.damage)}`,
+        damageText: `-${formatNum(res.echoDmg)}`,
         isEcho: true,
         tag: "ЭХО ХРОНИКИ"
       });
-    }, 280);
+    }, 340);
   }
 
-  // Реплики Мастера на яркие события
-  if (res.lightningDmg > 0) dm.say(pickRandom(DM_LINES.lightning), "awe", false);
-  else if (res.isCrush) dm.say(pickRandom(DM_LINES.titanCrush), "hype", false);
-  else if (res.hasCrit) dm.say(pickRandom(DM_LINES.crit), "hype", false);
-  else if (res.comboLabel) dm.say(pickRandom(DM_LINES.combo), "narrative", false);
-  else if (res.hasFumble) dm.say(pickRandom(DM_LINES.fumble), "mock", false);
-
+  const prevHp = save.monsterHp;
   save.monsterHp = Math.max(0, save.monsterHp - totalDealt);
 
+  // Реакции Мастера (сначала редкие и комбинированные ситуации!)
+  const isOverkill = save.monsterHp <= 0 && !mon.isBoss && totalDealt >= save.monsterMaxHp * 4.5 && save.floor >= 4;
+  if (res.isAllOnes) dm.sayFromPool(DM_LINES.allOnes, "mock", false);
+  else if (res.isCritAndFumble) dm.sayFromPool(DM_LINES.critAndFumble, "mock", false);
+  else if (res.explodeDmg > 0) dm.sayFromPool(DM_LINES.explodeCrit, "hype", false);
+  else if (res.aetherShifted) dm.sayFromPool(DM_LINES.aetherShift, "awe", false);
+  else if (res.lightningDmg > 0) dm.sayFromPool(DM_LINES.lightning, "awe", false);
+  else if (isOverkill) dm.sayFromPool(DM_LINES.overkill, "mock", false);
+  else if (res.isCrush) dm.sayFromPool(DM_LINES.titanCrush, "hype", false);
+  else if (res.hasCrit) dm.sayFromPool(DM_LINES.crit, "hype", false);
+  else if (res.comboLabel) dm.sayFromPool(DM_LINES.combo, "narrative", false);
+  else if (res.hasFumble) dm.sayFromPool(DM_LINES.fumble, "mock", false);
+
   if (save.monsterHp <= 0) {
-    handleMonsterDeath(mon);
+    const wasClutch = mon.isBoss && save.bossRollsLeft === 1;
+    handleMonsterDeath(mon, wasClutch);
   } else if (mon.isBoss) {
+    // Финальный босс Глава VI: фаза 2 на 50% ХП!
+    if (save.floor === 30 && !save.boss30Phase2 && prevHp > save.monsterMaxHp * 0.5 && save.monsterHp <= save.monsterMaxHp * 0.5) {
+      save.boss30Phase2 = true;
+      tray.setGravity(-18);
+      tray.celebrateBurst();
+      dm.saySequence(DM_LINES.bossMidFight[30]);
+    }
+
     save.bossRollsLeft = Math.max(0, (save.bossRollsLeft || 1) - 1);
     if (save.bossRollsLeft <= 0) {
-      // Атака босса и безопасное отступление на предыдущий этаж с сохранением всего золота!
       const bossFloor = save.floor;
       audio.playBossAttack();
       stage2d.triggerBossAttack();
       tray.addShake(0.22);
-      dm.say(pickRandom(DM_LINES.bossRetreat), "boss", true);
+      dm.sayFromPool(DM_LINES.bossRetreat, "boss", true);
 
       save.bossPendingFloor = bossFloor;
       save.floor = Math.max(1, bossFloor - 1);
       save.killsOnFloor = 0;
+      save.boss30Phase2 = false;
+      save.bloodstoneUsedThisBoss = false;
       const safeMon = getMonsterForFloor(save.floor);
       save.monsterHp = safeMon.hp;
       save.monsterMaxHp = safeMon.hp;
       save.bossRollsLeft = 0;
 
       setTimeout(() => {
+        lastVisualKey = "";
         syncVisuals();
         renderHUD();
       }, 420);
     }
   }
 
-  // Если игрок обновил кости в Кузнице прямо во время этого броска — обновляем 3D-стол сейчас!
   if (pendingPoolSync) {
     pendingPoolSync = false;
     tray.setDicePool(save.dice);
@@ -1051,7 +1432,6 @@ function handleRollComplete(payload) {
 
   storage.save(save);
   renderHUD();
-  scheduleAutoRoll();
 }
 
 // --- ЗАПУСК 3D-ДВИЖКА ---
@@ -1059,44 +1439,34 @@ const tray = new TrayEngine({
   container: document.getElementById("canvas-wrap"),
   labelsLayer: document.getElementById("labels-layer"),
   audio,
-  canInteract: () => !isRolling,
-  onSwipeThrow: (nx, ny, spd) => triggerRoll(nx, ny, spd, false),
+  canInteract: () => !isRolling && !activeEvent,
+  onSwipeThrow: (nx, ny, spd) => triggerRoll(nx, ny, spd),
   onRollComplete: (payload) => handleRollComplete(payload)
 });
 
-// --- СОБЫТИЯ UI ---
+// --- КНОПКИ UI ---
 ui.rollBtn.addEventListener("click", () => {
   audio.unlock();
   const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.1;
-  triggerRoll(Math.cos(a), Math.sin(a), 1.0, false);
-});
-
-ui.autoBtn.addEventListener("click", () => {
-  audio.unlock();
-  audio.haptic("light");
-  save.autoEnabled = !save.autoEnabled;
-  storage.save(save);
-  renderHUD();
-  if (save.autoEnabled) scheduleAutoRoll();
-  else clearTimeout(autoTimer);
+  triggerRoll(Math.cos(a), Math.sin(a), 1.0);
 });
 
 ui.floorPrevBtn.addEventListener("click", () => {
-  if (save.floor <= 1) return;
+  if (save.floor <= 1 || isRolling) return;
   audio.unlock();
   audio.haptic("light");
   goToFloor(save.floor - 1, false);
 });
 
 ui.floorNextBtn.addEventListener("click", () => {
-  if (save.floor >= save.maxFloor) return;
+  if (save.floor >= save.maxFloor || isRolling) return;
   audio.unlock();
   audio.haptic("light");
   goToFloor(save.floor + 1, true);
 });
 
 ui.bossChallengeBtn.addEventListener("click", () => {
-  if (!save.bossPendingFloor) return;
+  if (!save.bossPendingFloor || isRolling) return;
   audio.unlock();
   audio.haptic("medium");
   goToFloor(save.bossPendingFloor, true);
@@ -1104,7 +1474,8 @@ ui.bossChallengeBtn.addEventListener("click", () => {
 
 ui.dmBar.addEventListener("click", () => {
   audio.unlock();
-  dm.finishNow();
+  audio.haptic("light");
+  dm.handleTap();
 });
 
 ui.tabForge.addEventListener("click", () => openDrawer("forge"));
@@ -1129,13 +1500,7 @@ ui.helpModal.addEventListener("click", (e) => {
   if (e.target === ui.helpModal) ui.helpModal.classList.remove("open");
 });
 
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !isRolling) {
-    scheduleAutoRoll();
-  }
-});
-
-// --- СТАРТОВЫЙ ВХОД И ОФЛАЙН-ДОБЫЧА ---
+// --- СТАРТ ---
 syncVisuals();
 tray.setDicePool(save.dice);
 renderHUD();
@@ -1143,38 +1508,19 @@ renderHUD();
 const startCh = getChapterForFloor(save.floor);
 const startMon = getMonsterForFloor(save.floor);
 if (save.floor === 1 && save.totalGoldEarned === 0) {
-  dm.say(startCh.introDM, "narrative", true);
+  dm.saySequence(startCh.introSeq);
 } else if (startMon.isBoss && DM_LINES.bossEnter[save.floor]) {
-  dm.say(DM_LINES.bossEnter[save.floor], "boss", true);
+  dm.saySequence(DM_LINES.bossEnter[save.floor]);
 } else {
-  dm.say(`${startCh.num}: ${startCh.name}. Стол готов, кости ждут броска.`, "narrative", true);
+  dm.say(`${startCh.num}: ${startCh.name}. Стол накрыт, кости ждут броска.`, "narrative", true);
 }
-
-// Офлайн-добыча, если открыта Рука Голема
-if (save.savedAt && (save.talents.auto_roll || 0) > 0) {
-  const awaySec = Math.min(3600 * 6, Math.floor((Date.now() - save.savedAt) / 1000));
-  if (awaySec >= 60) {
-    const safeFloor = save.floor % 5 === 0 ? Math.max(1, save.floor - 1) : save.floor;
-    const offlineGold = Math.round((awaySec / 10) * getGoldReward(safeFloor) * 0.4);
-    if (offlineGold > 0) {
-      save.gold += offlineGold;
-      save.totalGoldEarned += offlineGold;
-      storage.save(save);
-      renderHUD();
-      dm.say(`Пока тебя не было, Рука Голема честно трудилась: +${formatNum(offlineGold)} золота!`, "hype", true);
-    }
-  }
-}
-
-scheduleAutoRoll();
 
 storage.loadCloud().then((cloud) => {
   if (cloud && (cloud.totalGoldEarned || 0) > (save.totalGoldEarned || 0)) {
     save = normalizeSave(cloud);
-    lastVisualChapterKey = "";
+    lastVisualKey = "";
     syncVisuals();
     tray.setDicePool(save.dice);
     renderHUD();
-    scheduleAutoRoll();
   }
 });
