@@ -4,7 +4,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import * as CANNON from "cannon-es";
-import { REALMS, MATERIAL_META, MATERIAL_ORDER } from "./content.js?v=5";
+import { REALMS, MATERIAL_META, MATERIAL_ORDER } from "./content.js?v=6";
 import {
   createDieVisual,
   readDieValue,
@@ -13,7 +13,7 @@ import {
   sharedShaderUniforms,
   updateDynamicDie,
   disposeDynamicDie
-} from "./diceFactory.js?v=5";
+} from "./diceFactory.js?v=6";
 
 const TRAY_W = 5.4;
 const TRAY_D = 7.4;
@@ -281,6 +281,17 @@ export class TrayEngine {
         if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
       }
       c.stroke();
+
+      // Понятная надпись прямо в центре рунного круга
+      c.save();
+      c.fillStyle = "rgba(255, 240, 200, 0.42)";
+      c.font = "700 22px Inter, sans-serif";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText("×1.5+", 0, -6);
+      c.font = "600 11px Inter, sans-serif";
+      c.fillText("УРОН", 0, 14);
+      c.restore();
 
       for (let i = 0; i < 36; i++) {
         const a = (i * Math.PI * 2) / 36;
@@ -818,10 +829,10 @@ export class TrayEngine {
     this.rollElapsed = 0;
   }
 
-  throwDice(dirX = 0, dirZ = -1, power = 1.0) {
+  throwDice(dirX = 0, dirZ = -1, power = 1.0, isAuto = false) {
     if (this.diceList.length === 0) return;
     this.audio.unlock();
-    this.audio.playThrow();
+    this.audio.playThrow(isAuto);
     this.clearBadges();
     this.pulseRune(0.8);
 
@@ -1065,7 +1076,7 @@ export class TrayEngine {
           this.settleTimer = 0;
         } else {
           this.settleTimer += dt;
-          if (this.settleTimer > 0.20 || this.rollElapsed > maxTimeout) {
+          if (this.settleTimer > 0.16 || this.rollElapsed > maxTimeout) {
             this.isRolling = false;
             for (let i = 0; i < this.diceList.length; i++) {
               this.diceList[i].body.velocity.set(0, 0, 0);

@@ -1,21 +1,4 @@
-const KEY_PROFILE = "tessera_profile_v2";
-const KEY_ACTIVE = "tessera_active_v2";
-
-const DEFAULT_PROFILE = {
-  bestScore: 0,
-  bestRoll: 0,
-  bestRound: 0,
-  totalRuns: 0,
-  victories: 0,
-  muted: false,
-  discoveredDice: ["d4", "d6"],
-  discoveredMats: ["wood"],
-  discoveredRelics: []
-};
-
-function mergeUnique(a, b) {
-  return [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
-}
+const KEY_SAVE = "tessera_inc_save_v1";
 
 export class StorageManager {
   constructor() {
@@ -23,23 +6,31 @@ export class StorageManager {
     this.cloud = tg && tg.CloudStorage ? tg.CloudStorage : null;
   }
 
-  _readLocal(key) {
+  loadLocal() {
     try {
-      const raw = window.localStorage.getItem(key);
+      const raw = window.localStorage.getItem(KEY_SAVE);
       return raw ? JSON.parse(raw) : null;
     } catch (_) {
       return null;
     }
   }
 
-  _writeLocal(key, obj) {
+  save(stateObj) {
+    const payload = { ...stateObj, savedAt: Date.now() };
     try {
-      if (obj === null) window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, JSON.stringify(obj));
+      window.localStorage.setItem(KEY_SAVE, JSON.stringify(payload));
     } catch (_) {}
+    if (this.cloud) {
+      try {
+        const str = JSON.stringify(payload);
+        if (str.length < 3900) {
+          this.cloud.setItem(KEY_SAVE, str, () => {});
+        }
+      } catch (_) {}
+    }
   }
 
-  _readCloud(key) {
+  loadCloud() {
     return new Promise((resolve) => {
       if (!this.cloud) return resolve(null);
       let done = false;
@@ -50,7 +41,7 @@ export class StorageManager {
         }
       }, 1500);
       try {
-        this.cloud.getItem(key, (err, val) => {
+        this.cloud.getItem(KEY_SAVE, (err, val) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
@@ -68,65 +59,14 @@ export class StorageManager {
     });
   }
 
-  _writeCloud(key, obj) {
-    if (!this.cloud) return;
+  clear() {
     try {
-      if (obj === null) {
-        this.cloud.removeItem(key, () => {});
-      } else {
-        const str = JSON.stringify(obj);
-        if (str.length < 3800) {
-          this.cloud.setItem(key, str, () => {});
-        }
-      }
+      window.localStorage.removeItem(KEY_SAVE);
     } catch (_) {}
-  }
-
-  loadLocalProfile() {
-    const raw = this._readLocal(KEY_PROFILE) || {};
-    return {
-      ...DEFAULT_PROFILE,
-      ...raw,
-      discoveredDice: mergeUnique(DEFAULT_PROFILE.discoveredDice, raw.discoveredDice),
-      discoveredMats: mergeUnique(DEFAULT_PROFILE.discoveredMats, raw.discoveredMats),
-      discoveredRelics: mergeUnique([], raw.discoveredRelics)
-    };
-  }
-
-  loadLocalRun() {
-    return this._readLocal(KEY_ACTIVE);
-  }
-
-  async syncFromCloud(currentProfile) {
-    const cloudProf = await this._readCloud(KEY_PROFILE);
-    if (!cloudProf) return currentProfile;
-    const merged = {
-      bestScore: Math.max(currentProfile.bestScore || 0, cloudProf.bestScore || 0),
-      bestRoll: Math.max(currentProfile.bestRoll || 0, cloudProf.bestRoll || 0),
-      bestRound: Math.max(currentProfile.bestRound || 0, cloudProf.bestRound || 0),
-      totalRuns: Math.max(currentProfile.totalRuns || 0, cloudProf.totalRuns || 0),
-      victories: Math.max(currentProfile.victories || 0, cloudProf.victories || 0),
-      muted: typeof currentProfile.muted === "boolean" ? currentProfile.muted : !!cloudProf.muted,
-      discoveredDice: mergeUnique(currentProfile.discoveredDice, cloudProf.discoveredDice),
-      discoveredMats: mergeUnique(currentProfile.discoveredMats, cloudProf.discoveredMats),
-      discoveredRelics: mergeUnique(currentProfile.discoveredRelics, cloudProf.discoveredRelics)
-    };
-    this._writeLocal(KEY_PROFILE, merged);
-    return merged;
-  }
-
-  saveProfile(profile) {
-    this._writeLocal(KEY_PROFILE, profile);
-    this._writeCloud(KEY_PROFILE, profile);
-  }
-
-  saveActiveRun(run) {
-    this._writeLocal(KEY_ACTIVE, run);
-    this._writeCloud(KEY_ACTIVE, run);
-  }
-
-  clearActiveRun() {
-    this._writeLocal(KEY_ACTIVE, null);
-    this._writeCloud(KEY_ACTIVE, null);
+    if (this.cloud) {
+      try {
+        this.cloud.removeItem(KEY_SAVE, () => {});
+      } catch (_) {}
+    }
   }
 }

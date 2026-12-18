@@ -1,21 +1,21 @@
-import { AudioEngine } from "./audio.js?v=5";
-import { StorageManager } from "./storage.js?v=5";
-import { TrayEngine } from "./trayEngine.js?v=5";
+import { AudioEngine } from "./audio.js?v=6";
+import { StorageManager } from "./storage.js?v=6";
+import { TrayEngine } from "./trayEngine.js?v=6";
 import {
   MAX_DICE,
-  MAX_RELICS,
-  FINAL_BOSS_ROUND,
   DICE_TYPES,
   DICE_META,
   MATERIAL_ORDER,
   MATERIAL_META,
-  RELICS,
-  RELIC_BY_ID,
-  getRealmForRound,
-  getRoundTarget,
-  isRelicEligible,
-  renderIconSvg
-} from "./content.js?v=5";
+  SLOT_COSTS,
+  ALTAR_UPGRADES,
+  ASCEND_UPGRADES,
+  getAltarCost,
+  getAscendCost,
+  getRealmForFloor,
+  getMonsterForFloor,
+  getMonsterSvg
+} from "./content.js?v=6";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
@@ -33,1000 +33,654 @@ function formatNum(n) {
   if (num < 1e9) return (num / 1e6).toFixed(2).replace(/\.?0+$/, "") + "M";
   if (num < 1e12) return (num / 1e9).toFixed(2).replace(/\.?0+$/, "") + "B";
   if (num < 1e15) return (num / 1e12).toFixed(2).replace(/\.?0+$/, "") + "T";
-  if (num < 1e18) return (num / 1e15).toFixed(2).replace(/\.?0+$/, "") + "Qa";
   return num.toExponential(2);
 }
 
-function createFreshRun() {
+function createInitialSave() {
+  const firstMon = getMonsterForFloor(1);
   return {
-    round: 1,
-    target: getRoundTarget(1),
-    roundScore: 0,
-    runScore: 0,
-    bestRollInRun: 0,
-    maxRolls: 4,
-    rollsLeft: 4,
-    rollIndexInRound: 0,
-    flatBaseBonus: 0,
-    flatMultBonus: 0,
-    upgradesTaken: 0,
-    totalCrits: 0,
-    savedRollsStacks: 0,
-    max5D: 0,
-    victoryClaimed: false,
-    forgeRerollsLeft: 1,
-    nextDieId: 4,
-    phase: "PLAY", // "PLAY" | "BOSS_CHEST" | "FORGE" | "VICTORY"
-    relics: [],
-    dice: [
-      { id: 1, type: "d4", material: "wood" },
-      { id: 2, type: "d4", material: "wood" },
-      { id: 3, type: "d6", material: "wood" }
-    ]
+    floor: 1,
+    maxFloor: 1,
+    gold: 0,
+    totalGoldEarned: 0,
+    shards: 0,
+    totalAscensions: 0,
+    killsOnFloor: 0,
+    monsterHp: firstMon.hp,
+    monsterMaxHp: firstMon.hp,
+    autoEnabled: true,
+    muted: false,
+    nextDieId: 2,
+    dice: [{ id: 1, type: "d4", material: "wood" }],
+    altar: {
+      auto_roll: 0,
+      power: 0,
+      rune_power: 0,
+      crit_power: 0,
+      gold_greed: 0,
+      combo_amp: 0
+    },
+    ascend: {
+      shard_dmg: 0,
+      shard_gold: 0,
+      unlock_hyper: 0
+    }
   };
 }
 
-function normalizeRun(raw) {
-  if (!raw || !Array.isArray(raw.dice) || raw.dice.length === 0) return createFreshRun();
-  const base = createFreshRun();
-  return {
+function normalizeSave(raw) {
+  const base = createInitialSave();
+  if (!raw || !Array.isArray(raw.dice) || raw.dice.length === 0) return base;
+  const merged = {
     ...base,
     ...raw,
-    relics: Array.isArray(raw.relics) ? raw.relics.filter((id) => !!RELIC_BY_ID[id]) : [],
+    altar: { ...base.altar, ...(raw.altar || {}) },
+    ascend: { ...base.ascend, ...(raw.ascend || {}) },
     dice: raw.dice.filter((d) => d && DICE_META[d.type] && MATERIAL_META[d.material])
   };
+  if (merged.dice.length === 0) merged.dice = base.dice;
+  const mon = getMonsterForFloor(merged.floor);
+  merged.monsterMaxHp = mon.hp;
+  if (typeof merged.monsterHp !== "number" || merged.monsterHp <= 0 || merged.monsterHp > mon.hp) {
+    merged.monsterHp = mon.hp;
+  }
+  return merged;
 }
 
-// --- ПОДСЧЁТ БРОСКА (ИДЕНТИЧЕН ОТКАЛИБРОВАННОЙ МОДЕЛИ МОНТЕ-КАРЛО) ---
-function evaluateRoll(payload, run, realm) {
+// --- РАСЧЁТ ЦЕН НА ПРОКАЧКУ КОСТЕЙ ---
+function getEvolveCost(die) {
+  const idx = DICE_TYPES.indexOf(die.type);
+  if (idx < 0 || idx >= DICE_TYPES.length - 1) return Infinity;
+  const nextKey = DICE_TYPES[idx + 1];
+  const nextMeta = DICE_META[nextKey];
+  if (nextMeta.needAscend && (save.ascend.unlock_hyper || 0) <= 0) return null; // Заблокировано до Вознесения
+  const matScale = 1 + MATERIAL_ORDER.indexOf(die.material) * 0.45;
+  return Math.round(nextMeta.costBase * matScale);
+}
+
+function getReforgeCost(die) {
+  const idx = MATERIAL_ORDER.indexOf(die.material);
+  if (idx < 0 || idx >= MATERIAL_ORDER.length - 1) return Infinity;
+  const nextKey = MATERIAL_ORDER[idx + 1];
+  const nextMeta = MATERIAL_META[nextKey];
+  const faceScale = 1 + DICE_TYPES.indexOf(die.type) * 0.35;
+  return Math.round(nextMeta.costBase * faceScale);
+}
+
+function getNextSlotCost() {
+  if (save.dice.length >= MAX_DICE) return Infinity;
+  return SLOT_COSTS[save.dice.length] || 999999;
+}
+
+function getPendingShards() {
+  if (save.maxFloor < 10) return 0;
+  return Math.max(1, Math.floor(Math.pow(save.maxFloor - 8, 1.35)));
+}
+
+// --- ПОДСЧЁТ УРОНА ЗА БРОСОК ---
+function evaluateDamage(payload) {
   const results = payload.dice;
-  const wallHits = payload.wallHits || 0;
-  const diceHits = payload.diceHits || 0;
-  const relics = new Set(run.relics);
-  const biome = realm.id;
+  const runeMult = 1.5 + (save.altar.rune_power || 0) * 0.25;
+  const critMult = 2.0 + (save.altar.crit_power || 0) * 0.5;
+  const powerMul = 1 + (save.altar.power || 0) * 0.25;
+  const shardDmgMul = Math.pow(2, save.ascend.shard_dmg || 0);
+  const comboAmp = 1 + (save.altar.combo_amp || 0) * 0.4;
 
-  let base = run.flatBaseBonus || 0;
-  let addMult = 1.0 + (run.flatMultBonus || 0);
-  let xMult = 1.0;
-
-  const tags = [];
-
-  if (relics.has("master_anvil") && run.upgradesTaken > 0) {
-    base += run.upgradesTaken * 5;
-  }
-  if (relics.has("heavy_clash") && diceHits > 0) {
-    const clashAdd = diceHits * 4;
-    base += clashAdd;
-    tags.push({ text: `УДАР КОСТЕЙ +${clashAdd}`, cls: "tag-relic" });
-  }
-  if (relics.has("greed_bank") && run.round > 1) {
-    addMult += (run.round - 1) * 0.55;
-  }
-  if (relics.has("crit_eater") && run.totalCrits > 0) {
-    addMult += run.totalCrits * 0.25;
-  }
-  if (relics.has("crowd_echo") && results.length > 3) {
-    addMult += (results.length - 3) * 0.55;
-  }
-  if (relics.has("ricochet") && wallHits > 0) {
-    const ric = Math.min(2.4, wallHits * 0.15);
-    addMult += ric;
-    tags.push({ text: `РИКОШЕТ +${ric.toFixed(2).replace(/\.?0+$/, "")}`, cls: "tag-relic" });
-  }
-  if (relics.has("time_shard") && run.savedRollsStacks > 0) {
-    const tMul = Math.pow(1.18, Math.min(run.savedRollsStacks, 20));
-    xMult *= tMul;
-    tags.push({ text: `ВРЕМЯ ×${tMul.toFixed(2).replace(/\.?0+$/, "")}`, cls: "tag-relic" });
-  }
-
-  let runeMult = biome >= 3 || relics.has("rune_magnet") ? 2.0 : 1.5;
-  if (biome >= 3 && relics.has("rune_magnet")) runeMult = 2.5;
-
+  let rawDmg = 0;
   let critCount = 0;
   let runeCount = 0;
-  let heatCount = 0;
-  let oneCount = 0;
-  let hyper4D = 0;
-  let hyper5D = 0;
-  let bronzeCount = 0;
-  let rubyCount = 0;
-  let obsidianCount = 0;
-  let aetherCount = 0;
-
-  const matSet = new Set();
   const valueFreq = new Map();
   const uniqueVals = new Set();
-  const vals = [];
 
   results.forEach((r) => {
-    let val = r.value;
-    const nearCrit = relics.has("near_crit") && r.value === r.maxVal - 1 && r.maxVal >= 4;
-    if (nearCrit) r.isCrit = true;
+    const dm = DICE_META[r.type] || DICE_META.d4;
+    const mm = MATERIAL_META[r.material] || MATERIAL_META.wood;
 
-    if (r.type === "d64") {
-      hyper5D++;
-      if (val > run.max5D) run.max5D = val;
-      val += Math.floor(run.max5D * 0.6);
-      xMult *= 1.85;
-    } else if (r.type === "d36") {
-      hyper4D++;
-      xMult *= r.inRune ? 1.75 : 1.45;
-    }
-
-    if (biome === 2 && r.wallHit) {
-      val = Math.ceil(val * 1.3);
-      r.wallHeated = true;
-      heatCount++;
-    }
-
+    let d = r.value * dm.mult * mm.dmgMul;
     if (r.inRune) {
-      val = Math.ceil(val * runeMult);
+      d *= runeMult;
       runeCount++;
     }
-
-    base += val;
-
-    if (r.isCrit) critCount++;
-    if (r.value === 1 && relics.has("bless_one")) {
-      r.blessedOne = true;
-      base += 12;
-      addMult += 1.6;
-      oneCount++;
+    if (r.isCrit) {
+      critCount++;
+      d *= r.material === "ruby" ? critMult * 1.5 : critMult;
     }
-
-    const mat = r.material;
-    matSet.add(mat);
-    if (mat === "bronze") {
-      bronzeCount++;
-      base += relics.has("forge_hearth") ? 9 : 4;
-      addMult += 0.3;
-      if (relics.has("forge_hearth")) xMult *= 1.22;
-    } else if (mat === "ruby") {
-      rubyCount++;
-      addMult += 0.9;
-      if (r.isCrit) addMult += 0.6;
-      if (relics.has("gem_heart")) xMult *= 1.3;
-    } else if (mat === "obsidian") {
-      obsidianCount++;
-      xMult *= relics.has("kintsugi") ? 1.75 : 1.48;
-    } else if (mat === "aether") {
-      aetherCount++;
-      xMult *= 2.0;
-    }
-
-    if (relics.has("dim_prism") && r.maxVal >= 12) {
-      xMult *= 1.38;
-    }
+    rawDmg += d;
 
     valueFreq.set(r.value, (valueFreq.get(r.value) || 0) + 1);
     uniqueVals.add(r.value);
-    vals.push(r.value);
   });
 
-  run.totalCrits += critCount;
+  // Простые и понятные комбо
+  let comboMult = 1.0;
+  const tags = [];
 
-  if (hyper5D > 0) tags.push({ text: "5D СИНГУЛЯРНОСТЬ", cls: "tag-hyper" });
-  else if (hyper4D > 0) tags.push({ text: "4D ЭХО", cls: "tag-hyper" });
-
-  if (heatCount > 0) {
-    tags.push({ text: heatCount > 1 ? `🔥 КУЗНЯ ×${heatCount}` : "🔥 ЖАР +30%", cls: "tag-mat" });
-  }
-  if (runeCount > 0) {
-    const rLabel = runeMult >= 2 ? `×${runeMult}` : "+50%";
-    tags.push({ text: runeCount > 1 ? `✦ РУНА ${rLabel} (${runeCount})` : `✦ РУНА ${rLabel}`, cls: "tag-rune" });
-  }
-  if (relics.has("rune_resonance") && runeCount > 0) {
-    xMult *= Math.pow(1.3, runeCount);
-  }
-  if (oneCount > 0) {
-    tags.push({ text: `БЛАГО ЕДИНИЦЫ ×${oneCount}`, cls: "tag-relic" });
-  }
-  if (critCount > 0) {
-    if (relics.has("nat_luck")) {
-      const cm = Math.pow(1.6, critCount);
-      xMult *= cm;
-      tags.push({ text: `★ КРИТ ×${cm.toFixed(2).replace(/\.?0+$/, "")}`, cls: "tag-crit" });
-    } else {
-      const cb = critCount * 0.65;
-      addMult += cb;
-      tags.push({ text: `★ КРИТ +${cb.toFixed(2).replace(/\.?0+$/, "")}`, cls: "tag-crit" });
-    }
-  }
-
-  // Совпадения
   const counts = [...valueFreq.values()].sort((a, b) => b - a);
   const top = counts[0] || 0;
-  const second = counts[1] || 0;
+  const sec = counts[1] || 0;
   if (top >= 4) {
-    addMult += 4.0;
-    if (relics.has("triple_seal")) xMult *= 2.0;
-    tags.push({ text: `КАРЕ (${top})`, cls: "tag-combo" });
-  } else if (top === 3 && second >= 2) {
-    addMult += 3.0;
-    if (relics.has("triple_seal")) xMult *= 2.0;
-    tags.push({ text: "ФУЛЛ-ХАУС", cls: "tag-combo" });
+    comboMult += 2.0 * comboAmp;
+    tags.push("КАРЕ");
+  } else if (top === 3 && sec >= 2) {
+    comboMult += 1.5 * comboAmp;
+    tags.push("ФУЛЛ-ХАУС");
   } else if (top === 3) {
-    addMult += 1.8;
-    if (relics.has("triple_seal")) xMult *= 2.0;
-    tags.push({ text: "ТРОЙКА", cls: "tag-combo" });
-  } else if (top === 2 && second === 2) {
-    addMult += relics.has("mirror_pair") ? 3.8 : 1.4;
-    tags.push({ text: "ДВЕ ПАРЫ", cls: "tag-combo" });
+    comboMult += 0.9 * comboAmp;
+    tags.push("ТРОЙКА");
+  } else if (top === 2 && sec === 2) {
+    comboMult += 0.7 * comboAmp;
+    tags.push("2 ПАРЫ");
   } else if (top === 2) {
-    addMult += relics.has("mirror_pair") ? 1.95 : 0.65;
-    tags.push({ text: "ПАРА", cls: "tag-combo" });
+    comboMult += 0.35 * comboAmp;
+    tags.push("ПАРА");
   }
 
-  // Лесенки / Стриты
   const sortedU = [...uniqueVals].sort((a, b) => a - b);
-  let longestSeq = 1;
+  let bestSeq = 1;
   let curSeq = 1;
   for (let i = 1; i < sortedU.length; i++) {
     if (sortedU[i] === sortedU[i - 1] + 1) {
       curSeq++;
-      if (curSeq > longestSeq) longestSeq = curSeq;
+      if (curSeq > bestSeq) bestSeq = curSeq;
     } else {
       curSeq = 1;
     }
   }
-  if (longestSeq >= 5) {
-    addMult += 4.0;
-    if (relics.has("sky_ladder")) xMult *= 2.2;
-    tags.push({ text: `СТРИТ ${longestSeq}`, cls: "tag-combo" });
-  } else if (longestSeq === 4) {
-    addMult += 2.5;
-    if (relics.has("sky_ladder")) xMult *= 2.2;
-    tags.push({ text: "СТРИТ 4", cls: "tag-combo" });
-  } else if (longestSeq === 3) {
-    addMult += 1.2;
-    if (relics.has("sky_ladder")) xMult *= 2.2;
-    tags.push({ text: "ЛЕСЕНКА", cls: "tag-combo" });
+  if (bestSeq >= 4) {
+    comboMult += 1.4 * comboAmp;
+    tags.push(`СТРИТ ${bestSeq}`);
+  } else if (bestSeq === 3) {
+    comboMult += 0.6 * comboAmp;
+    tags.push("ЛЕСЕНКА");
   }
 
-  if (relics.has("alloy") && matSet.size >= 3) {
-    xMult *= 1.9;
-    tags.push({ text: "СПЛАВ ×1.9", cls: "tag-relic" });
-  }
-  if (relics.has("rogue_clover") && run.rollIndexInRound === 0) {
-    xMult *= 1.75;
-    tags.push({ text: "КЛЕВЕР ×1.75", cls: "tag-relic" });
-  }
-  if (relics.has("last_chance") && run.rollsLeft === 0) {
-    xMult *= 2.6;
-    tags.push({ text: "ПОСЛЕДНИЙ ×2.6", cls: "tag-crit" });
-  }
-  if (relics.has("parity_harmony") && vals.length >= 3) {
-    const allEven = vals.every((v) => v % 2 === 0);
-    const allOdd = vals.every((v) => v % 2 === 1);
-    if (allEven || allOdd) {
-      xMult *= 2.6;
-      tags.push({ text: "ГАРМОНИЯ ×2.6", cls: "tag-relic" });
-    }
-  }
+  if (critCount > 0) tags.push(critCount > 1 ? `КРИТ ×${critCount}` : "КРИТ!");
+  if (runeCount > 0) tags.push(`КРУГ ×${runeMult.toFixed(2).replace(/\.?0+$/, "")}`);
 
-  if (aetherCount > 0) tags.push({ text: `ЭФИР ×${aetherCount}`, cls: "tag-hyper" });
-  else if (obsidianCount > 0) tags.push({ text: `ОБСИДИАН ×${obsidianCount}`, cls: "tag-mat" });
-  else if (rubyCount > 0 || bronzeCount > 0) {
-    const matAdd = bronzeCount * 0.3 + rubyCount * 0.9;
-    tags.push({ text: `КОВКА +${matAdd.toFixed(1)}`, cls: "tag-mat" });
-  }
-
-  let totalMult = addMult * xMult;
-  if (relics.has("supernova") && totalMult >= 10.0) {
-    totalMult *= 2.0;
-    tags.push({ text: "СВЕРХНОВАЯ ×2", cls: "tag-hyper" });
-  }
-
-  totalMult = Math.round(totalMult * 100) / 100;
-  const total = Math.round(base * totalMult);
-
+  const totalDamage = Math.max(1, Math.round(rawDmg * comboMult * powerMul * shardDmgMul));
   return {
-    base,
-    mult: totalMult,
-    total,
-    tags,
+    damage: totalDamage,
     hasCrit: critCount > 0,
     runeCount,
-    comboCount: tags.length,
-    bigMult: totalMult >= 8
+    tags
   };
 }
 
-// --- ГЕНЕРАТОР КАРТ КУЗНИЦЫ И СУНДУКОВ БОССОВ ---
-function pickRandomSubset(arr, n) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy.slice(0, n);
-}
-
-function makeRelicCard(relic) {
-  return {
-    kind: "relic",
-    badge: relic.rarity === "epic" ? "ЭПИЧ. РЕЛИКВИЯ" : relic.rarity === "rare" ? "РЕДКАЯ РЕЛИКВИЯ" : "РЕЛИКВИЯ",
-    title: relic.name,
-    desc: relic.desc,
-    accent: relic.color,
-    icon: relic.icon,
-    apply: (r) => {
-      if (!r.relics.includes(relic.id)) {
-        r.relics.push(relic.id);
-        if (relic.id === "time_shard") {
-          r.maxRolls = Math.min(6, r.maxRolls + 1);
-        }
-      }
-      registerDiscovery(null, null, relic.id);
-    }
-  };
-}
-
-function generateBossChestOptions(run) {
-  const eligible = RELICS.filter((rel) => isRelicEligible(rel.id, run));
-  if (eligible.length === 0) return generateForgeOptions(run);
-  return pickRandomSubset(eligible, Math.min(3, eligible.length)).map(makeRelicCard);
-}
-
-function generateForgeOptions(run) {
-  const opts = [];
-
-  // Слот 1: Прорыв измерения (4D / 5D) или Реликвия
-  const has4D = run.dice.some((d) => d.type === "d36");
-  const has5D = run.dice.some((d) => d.type === "d64");
-
-  if (run.round >= 7 && !has4D) {
-    const bestDie = [...run.dice].sort((a, b) => DICE_TYPES.indexOf(b.type) - DICE_TYPES.indexOf(a.type))[0];
-    opts.push({
-      kind: "ascend",
-      badge: "ПРОРЫВ ИЗМЕРЕНИЯ",
-      title: `${DICE_META[bestDie.type].label} → 4D Тессеракт`,
-      desc: DICE_META.d36.special,
-      accent: "#67e8f9",
-      icon: "prism",
-      apply: (r) => {
-        const d = r.dice.find((x) => x.id === bestDie.id);
-        if (d) d.type = "d36";
-        registerDiscovery("d36", null, null);
-      }
-    });
-  } else if (run.round >= 10 && has4D && !has5D) {
-    const die4D = run.dice.find((d) => d.type === "d36");
-    opts.push({
-      kind: "ascend",
-      badge: "ЗА ПРЕДЕЛОМ",
-      title: "4D → 5D Сингулярность",
-      desc: DICE_META.d64.special,
-      accent: "#e879f9",
-      icon: "nova",
-      apply: (r) => {
-        const d = r.dice.find((x) => x.id === die4D.id);
-        if (d) d.type = "d64";
-        registerDiscovery("d64", null, null);
-      }
-    });
-  } else if (run.relics.length < MAX_RELICS) {
-    const eligible = RELICS.filter((rel) => isRelicEligible(rel.id, run));
-    if (eligible.length > 0) {
-      const picked = eligible[Math.floor(Math.random() * eligible.length)];
-      opts.push(makeRelicCard(picked));
-    }
-  }
-
-  // Слот 2: Новая кость или Огранка сразу до 2 костей
-  const maxStdIdx = 5; // d20
-  const evolvable = run.dice
-    .filter((d) => DICE_TYPES.indexOf(d.type) < maxStdIdx)
-    .sort((a, b) => DICE_TYPES.indexOf(a.type) - DICE_TYPES.indexOf(b.type));
-
-  if (run.dice.length < MAX_DICE && (run.dice.length < 5 || Math.random() < 0.44 || evolvable.length === 0)) {
-    const nt = run.round >= 8 ? "d10" : run.round >= 5 ? "d8" : "d6";
-    const nm = run.round >= 7 ? "ruby" : run.round >= 4 ? "bronze" : "wood";
-    opts.push({
-      kind: "add_die",
-      badge: "ПОПОЛНЕНИЕ",
-      title: `Новая кость ${nt} (${MATERIAL_META[nm].name})`,
-      desc: `Больше костей в мешочке — чаще пары, стриты и столкновения.`,
-      accent: "#6ee7b7",
-      icon: "plus",
-      apply: (r) => {
-        r.dice.push({ id: r.nextDieId++, type: nt, material: nm });
-        registerDiscovery(nt, nm, null);
-      }
-    });
-  } else if (evolvable.length > 0) {
-    const targets = evolvable.slice(0, 2);
-    const labelStr = targets
-      .map((t) => `${t.type}→${DICE_TYPES[DICE_TYPES.indexOf(t.type) + 1]}`)
-      .join(" и ");
-    opts.push({
-      kind: "evolve",
-      badge: targets.length > 1 ? "ДВОЙНАЯ ОГРАНКА" : "ОГРАНКА",
-      title: labelStr,
-      desc: "Увеличивает число граней, максимум и силу натуральных критов.",
-      accent: "#f3d27a",
-      icon: "poly",
-      apply: (r) => {
-        targets.forEach((t) => {
-          const d = r.dice.find((x) => x.id === t.id);
-          if (d) {
-            const idx = DICE_TYPES.indexOf(d.type);
-            if (idx < maxStdIdx) {
-              d.type = DICE_TYPES[idx + 1];
-              registerDiscovery(d.type, null, null);
-            }
-          }
-        });
-      }
-    });
-  }
-
-  // Слот 3: Перековка материала (до 2 костей или прорыв в Обсидиан/Эфир)
-  const maxMatIdx = run.round < 6 ? 3 : 4;
-  const reforgeable = run.dice.filter((d) => MATERIAL_ORDER.indexOf(d.material) < maxMatIdx);
-  if (reforgeable.length > 0) {
-    let targets;
-    if (run.round >= 5 && Math.random() < 0.55) {
-      targets = [...reforgeable]
-        .sort((a, b) => MATERIAL_ORDER.indexOf(b.material) - MATERIAL_ORDER.indexOf(a.material))
-        .slice(0, 1);
-    } else {
-      targets = [...reforgeable]
-        .sort((a, b) => MATERIAL_ORDER.indexOf(a.material) - MATERIAL_ORDER.indexOf(b.material))
-        .slice(0, 2);
-    }
-    const nextMatKey = MATERIAL_ORDER[MATERIAL_ORDER.indexOf(targets[0].material) + 1];
-    const nextMat = MATERIAL_META[nextMatKey];
-    const titleStr =
-      targets.length > 1
-        ? `Перековать 2 кости (в ${nextMat.name})`
-        : `${DICE_META[targets[0].type].label} в ${nextMat.name}`;
-
-    opts.push({
-      kind: "reforge",
-      badge: "ПЕРЕКОВКА",
-      title: titleStr,
-      desc: nextMat.bonusDesc,
-      accent: nextMat.swatch === "#1c1c29" ? "#ffd86e" : nextMat.swatch,
-      icon: "anvil",
-      apply: (r) => {
-        targets.forEach((t) => {
-          const d = r.dice.find((x) => x.id === t.id);
-          if (d) {
-            const idx = MATERIAL_ORDER.indexOf(d.material);
-            if (idx < maxMatIdx) {
-              d.material = MATERIAL_ORDER[idx + 1];
-              registerDiscovery(null, d.material, null);
-            }
-          }
-        });
-      }
-    });
-  }
-
-  // Запасные карты, если все слоты полные
-  while (opts.length < 3) {
-    if (opts.every((o) => o.kind !== "mult_up")) {
-      opts.push({
-        kind: "mult_up",
-        badge: "АЛХИМИЯ",
-        title: "+0.75 к множителю",
-        desc: "Постоянное усиление каждого броска до конца забега.",
-        accent: "#c4b5fd",
-        icon: "rune",
-        apply: (r) => {
-          r.flatMultBonus = Math.round(((r.flatMultBonus || 0) + 0.75) * 100) / 100;
-        }
-      });
-    } else {
-      const baseGain = 6 + run.round * 2;
-      opts.push({
-        kind: "base_up",
-        badge: "РЕЗОНАНС",
-        title: `+${baseGain} к базе броска`,
-        desc: "Постоянная прибавка к базовым очкам каждого броска.",
-        accent: "#7dd3fc",
-        icon: "spark",
-        apply: (r) => {
-          r.flatBaseBonus = (r.flatBaseBonus || 0) + baseGain;
-        }
-      });
-    }
-  }
-
-  return opts.slice(0, 3);
+function getGoldReward(floor) {
+  const mon = getMonsterForFloor(floor);
+  const greedMul = 1 + (save.altar.gold_greed || 0) * 0.3;
+  const shardGoldMul = 1 + (save.ascend.shard_gold || 0) * 0.75;
+  return Math.max(1, Math.round(mon.gold * greedMul * shardGoldMul));
 }
 
 // --- СОСТОЯНИЕ И DOM ---
 const audio = new AudioEngine();
 const storage = new StorageManager();
 
-let profile = storage.loadLocalProfile();
-audio.setMuted(profile.muted);
+let save = normalizeSave(storage.loadLocal());
+audio.setMuted(save.muted);
 
-let run = normalizeRun(storage.loadLocalRun());
-let state = run.phase === "PLAY" ? "IDLE" : run.phase;
-let sessionToken = 0;
-let bannerTimer = null;
+let isRolling = false;
+let autoTimer = null;
+let activeDrawer = null; // null | "forge" | "altar" | "ascend"
+let lastRealmId = -1;
 let toastTimer = null;
-let displayedRoundScore = run.roundScore || 0;
-let lastRenderedRealmId = -1;
-
-function registerDiscovery(dieType, matKey, relicId) {
-  let changed = false;
-  if (dieType && !profile.discoveredDice.includes(dieType)) {
-    profile.discoveredDice.push(dieType);
-    changed = true;
-  }
-  if (matKey && !profile.discoveredMats.includes(matKey)) {
-    profile.discoveredMats.push(matKey);
-    changed = true;
-  }
-  if (relicId && !profile.discoveredRelics.includes(relicId)) {
-    profile.discoveredRelics.push(relicId);
-    changed = true;
-  }
-  if (changed) storage.saveProfile(profile);
-}
 
 const ui = {
-  roundNum: document.getElementById("round-num"),
-  realmBadge: document.getElementById("realm-badge"),
-  bossPill: document.getElementById("boss-pill"),
-  codexBtn: document.getElementById("codex-btn"),
+  floorBadge: document.getElementById("floor-badge"),
+  goldVal: document.getElementById("gold-val"),
+  shardsPill: document.getElementById("shards-pill"),
+  shardsVal: document.getElementById("shards-val"),
+  helpBtn: document.getElementById("help-btn"),
   muteBtn: document.getElementById("mute-btn"),
-  restartBtn: document.getElementById("restart-btn"),
-  progressFill: document.getElementById("progress-fill"),
-  scoreNow: document.getElementById("score-now"),
-  scoreTarget: document.getElementById("score-target"),
-  runScoreVal: document.getElementById("run-score-val"),
-  relicStrip: document.getElementById("relic-strip"),
-  rollBanner: document.getElementById("roll-banner"),
-  infoToast: document.getElementById("info-toast"),
+
+  // Арена монстра
+  monsterCard: document.getElementById("monster-card"),
+  monsterAvatar: document.getElementById("monster-avatar"),
+  monsterName: document.getElementById("monster-name"),
+  monsterTag: document.getElementById("monster-tag"),
+  monsterHpFill: document.getElementById("monster-hp-fill"),
+  monsterHpText: document.getElementById("monster-hp-text"),
+  monsterReward: document.getElementById("monster-reward"),
+  floorPrevBtn: document.getElementById("floor-prev-btn"),
+  floorNextBtn: document.getElementById("floor-next-btn"),
+  dmgPopLayer: document.getElementById("dmg-pop-layer"),
+
+  // Подсказки
   swipeHint: document.getElementById("swipe-hint"),
-  pouchRow: document.getElementById("pouch-row"),
-  rollsPips: document.getElementById("rolls-pips"),
+  infoToast: document.getElementById("info-toast"),
+
+  // Нижняя панель
   rollBtn: document.getElementById("roll-btn"),
-  forgeModal: document.getElementById("forge-modal"),
-  forgeTitle: document.getElementById("forge-title"),
-  forgeSubtitle: document.getElementById("forge-subtitle"),
-  forgeCards: document.getElementById("forge-cards"),
-  forgeRerollBtn: document.getElementById("forge-reroll-btn"),
-  victoryModal: document.getElementById("victory-modal"),
-  vicScore: document.getElementById("vic-score"),
-  vicBestRoll: document.getElementById("vic-best-roll"),
-  vicEndlessBtn: document.getElementById("vic-endless-btn"),
-  vicNewRunBtn: document.getElementById("vic-new-run-btn"),
-  gameoverModal: document.getElementById("gameover-modal"),
-  goRound: document.getElementById("go-round"),
-  goScore: document.getElementById("go-score"),
-  goBestRoll: document.getElementById("go-best-roll"),
-  goRecordBadge: document.getElementById("go-record-badge"),
-  newRunBtn: document.getElementById("new-run-btn"),
-  codexModal: document.getElementById("codex-modal"),
-  codexBody: document.getElementById("codex-body"),
-  codexCloseBtn: document.getElementById("codex-close-btn")
+  autoBtn: document.getElementById("auto-btn"),
+  tabForge: document.getElementById("tab-forge"),
+  tabAltar: document.getElementById("tab-altar"),
+  tabAscend: document.getElementById("tab-ascend"),
+  dotForge: document.getElementById("dot-forge"),
+  dotAltar: document.getElementById("dot-altar"),
+  dotAscend: document.getElementById("dot-ascend"),
+
+  // Выдвижная панель улучшений
+  drawer: document.getElementById("drawer"),
+  drawerTitle: document.getElementById("drawer-title"),
+  drawerBody: document.getElementById("drawer-body"),
+  drawerClose: document.getElementById("drawer-close"),
+
+  // Модалка справки
+  helpModal: document.getElementById("help-modal"),
+  helpClose: document.getElementById("help-close")
 };
 
-function showToast(title, sub = "", duration = 2600) {
+function showToast(text, duration = 2200) {
   clearTimeout(toastTimer);
-  ui.infoToast.innerHTML = `<div class="toast-t">${title}</div>${sub ? `<div class="toast-s">${sub}</div>` : ""}`;
+  ui.infoToast.textContent = text;
   ui.infoToast.classList.add("show");
   toastTimer = setTimeout(() => ui.infoToast.classList.remove("show"), duration);
 }
 
-function syncRealmVisuals(announce = false) {
-  const realm = getRealmForRound(run.round);
-  if (realm.id !== lastRenderedRealmId) {
-    lastRenderedRealmId = realm.id;
-    tray.setRealm(realm);
-    if (announce) {
-      showToast(`${realm.act} • ${realm.name}`, realm.shortRule, 3200);
-    }
+function spawnFloatingDamage(text, isCrit = false, isGold = false) {
+  const el = document.createElement("div");
+  el.className = "dmg-pop" + (isCrit ? " crit" : isGold ? " gold" : "");
+  el.textContent = text;
+  const rx = 38 + Math.random() * 24;
+  const ry = 22 + Math.random() * 26;
+  el.style.left = `${rx}%`;
+  el.style.top = `${ry}%`;
+  ui.dmgPopLayer.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+
+function canAffordForge() {
+  if (save.dice.length < MAX_DICE && save.gold >= getNextSlotCost()) return true;
+  for (const d of save.dice) {
+    const ec = getEvolveCost(d);
+    if (ec !== null && save.gold >= ec) return true;
+    if (save.gold >= getReforgeCost(d)) return true;
   }
-  tray.setRuneRadiusScale(run.relics.includes("rune_magnet") ? 1.25 : 1.0);
+  return false;
+}
+
+function canAffordAltar() {
+  for (const u of ALTAR_UPGRADES) {
+    const lvl = save.altar[u.id] || 0;
+    if (lvl < u.maxLvl && save.gold >= getAltarCost(u, lvl)) return true;
+  }
+  return false;
+}
+
+function syncRealm() {
+  const realm = getRealmForFloor(save.floor);
+  if (realm.id !== lastRealmId) {
+    lastRealmId = realm.id;
+    tray.setRealm(realm);
+  }
+}
+
+function renderMonster() {
+  const mon = getMonsterForFloor(save.floor);
+  const realm = getRealmForFloor(save.floor);
+
+  ui.floorBadge.textContent = `Этаж ${save.floor} • ${realm.name}`;
+  ui.floorBadge.style.color = realm.accent;
+
+  ui.monsterAvatar.innerHTML = getMonsterSvg(mon.key, mon.color);
+  ui.monsterName.textContent = mon.name;
+  ui.monsterTag.textContent = mon.isBoss ? "БОСС" : `${save.killsOnFloor}/3`;
+  ui.monsterTag.className = "m-tag" + (mon.isBoss ? " boss" : "");
+
+  const pct = Math.max(0, Math.min(100, (save.monsterHp / Math.max(1, save.monsterMaxHp)) * 100));
+  ui.monsterHpFill.style.width = `${pct}%`;
+  ui.monsterHpFill.classList.toggle("boss", mon.isBoss);
+  ui.monsterHpText.textContent = `${formatNum(save.monsterHp)} / ${formatNum(save.monsterMaxHp)}`;
+  ui.monsterReward.textContent = `+${formatNum(getGoldReward(save.floor))} 🪙`;
+
+  ui.floorPrevBtn.disabled = save.floor <= 1;
+  ui.floorNextBtn.disabled = save.floor >= save.maxFloor;
 }
 
 function renderHUD() {
-  const realm = getRealmForRound(run.round);
-  const isBoss = run.round === realm.bossRound && run.round <= FINAL_BOSS_ROUND;
-  const isEndless = run.round > FINAL_BOSS_ROUND;
-
-  ui.roundNum.textContent = isEndless ? `∞ ${run.round}` : String(run.round);
-  ui.realmBadge.textContent = isEndless ? "За Гранью" : realm.act;
-  ui.realmBadge.style.color = realm.accent;
-
-  if (isBoss) {
-    ui.bossPill.style.display = "inline-flex";
-    ui.bossPill.textContent = `♛ ${realm.bossName}`;
-  } else {
-    ui.bossPill.style.display = "none";
-  }
-
-  ui.scoreNow.textContent = formatNum(displayedRoundScore);
-  ui.scoreTarget.textContent = formatNum(run.target);
-  ui.runScoreVal.textContent = formatNum(run.runScore);
+  ui.goldVal.textContent = formatNum(save.gold);
   ui.muteBtn.textContent = audio.muted ? "🔇" : "🔊";
 
-  const pct = Math.min(100, (displayedRoundScore / Math.max(1, run.target)) * 100);
-  ui.progressFill.style.width = `${pct}%`;
-  ui.progressFill.classList.toggle("cleared", displayedRoundScore >= run.target);
+  const showShards = save.shards > 0 || save.totalAscensions > 0 || save.maxFloor >= 10;
+  ui.shardsPill.style.display = showShards ? "flex" : "none";
+  ui.shardsVal.textContent = formatNum(save.shards);
 
-  // Полоска активных реликвий
-  if (run.relics.length > 0) {
-    ui.relicStrip.style.display = "flex";
-    ui.relicStrip.innerHTML = run.relics
-      .map((rid) => {
-        const rel = RELIC_BY_ID[rid];
-        if (!rel) return "";
-        return `<button class="relic-chip" data-rid="${rid}" style="border-color:${rel.color}55">${renderIconSvg(rel.icon, rel.color, 16)}</button>`;
-      })
-      .join("");
-  } else {
-    ui.relicStrip.style.display = "none";
-  }
+  // Постепенное раскрытие вкладок (инкрементальное «что же дальше?»)
+  ui.tabAltar.style.display = save.maxFloor >= 2 || save.totalGoldEarned >= 12 ? "flex" : "none";
+  ui.tabAscend.style.display = save.maxFloor >= 10 || save.totalAscensions > 0 ? "flex" : "none";
 
-  // Огоньки бросков
-  let pipsHtml = "";
-  for (let i = 0; i < run.maxRolls; i++) {
-    pipsHtml += `<span class="pip${i < run.rollsLeft ? " lit" : ""}"></span>`;
-  }
-  ui.rollsPips.innerHTML = pipsHtml;
+  // Индикаторы доступных покупок
+  ui.dotForge.style.display = canAffordForge() ? "block" : "none";
+  ui.dotAltar.style.display = canAffordAltar() ? "block" : "none";
+  ui.dotAscend.style.display = getPendingShards() > 0 ? "block" : "none";
 
-  // Мешочек костей
-  ui.pouchRow.innerHTML = run.dice
-    .map((d) => {
-      const m = MATERIAL_META[d.material] || MATERIAL_META.wood;
-      const dm = DICE_META[d.type] || DICE_META.d4;
-      const hyperCls = dm.dim >= 4 ? " hyper-chip" : "";
-      return `<button class="pouch-chip${hyperCls}" data-did="${d.id}"><span class="dot" style="background:${m.swatch}"></span>${dm.label}</button>`;
-    })
-    .join("");
+  // Кнопка автоброска
+  const hasAuto = (save.altar.auto_roll || 0) > 0;
+  ui.autoBtn.style.display = hasAuto ? "flex" : "none";
+  ui.autoBtn.classList.toggle("on", hasAuto && save.autoEnabled);
+  ui.autoBtn.textContent = save.autoEnabled ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
 
-  const canRoll = state === "IDLE" && run.rollsLeft > 0;
-  ui.rollBtn.disabled = !canRoll;
-  if (state === "ROLLING") ui.rollBtn.textContent = "БРОСОК...";
-  else if (state === "RESOLVING") ui.rollBtn.textContent = "ПОДСЧЁТ...";
-  else ui.rollBtn.textContent = `БРОСИТЬ (${run.rollsLeft})`;
+  ui.rollBtn.disabled = isRolling;
+  ui.rollBtn.textContent = isRolling ? "БРОСОК..." : "БРОСИТЬ";
+
+  renderMonster();
+  if (activeDrawer) renderDrawerContent();
 }
 
-function animateScoreTo(targetVal) {
-  const token = sessionToken;
-  const startVal = displayedRoundScore;
-  const diff = targetVal - startVal;
-  if (diff === 0) {
-    renderHUD();
-    return;
-  }
-  const startTime = performance.now();
-  const duration = 380;
-  const step = (now) => {
-    if (token !== sessionToken) return;
-    const t = Math.min(1, (now - startTime) / duration);
-    const eased = 1 - Math.pow(1 - t, 3);
-    displayedRoundScore = Math.round(startVal + diff * eased);
-    renderHUD();
-    if (t < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
-function showRollBanner(evalRes, extraText = "") {
-  clearTimeout(bannerTimer);
-  const tagsHtml = evalRes.tags
-    .slice(0, 5)
-    .map((t) => `<span class="combo-pill ${t.cls}">${t.text}</span>`)
-    .join("");
-
-  const multStr = evalRes.mult.toFixed(2).replace(/\.?0+$/, "");
-  ui.rollBanner.innerHTML = `
-    <div class="banner-math">
-      <span class="b-base">${formatNum(evalRes.base)}</span>
-      <span class="b-x">×</span>
-      <span class="b-mult">${multStr}</span>
-      <span class="b-eq">=</span>
-      <span class="b-total">+${formatNum(evalRes.total)}</span>
-    </div>
-    ${tagsHtml ? `<div class="banner-tags">${tagsHtml}</div>` : ""}
-    ${extraText ? `<div class="banner-extra">${extraText}</div>` : ""}
-  `;
-  ui.rollBanner.classList.add("show");
-  bannerTimer = setTimeout(() => {
-    ui.rollBanner.classList.remove("show");
-  }, 2500);
-}
-
-function hideRollBanner() {
-  clearTimeout(bannerTimer);
-  ui.rollBanner.classList.remove("show");
-}
-
-function advanceToNextRound() {
-  const prevRealmId = getRealmForRound(run.round).id;
-  run.round += 1;
-  run.target = getRoundTarget(run.round);
-  run.roundScore = 0;
-  displayedRoundScore = 0;
-  run.rollsLeft = run.maxRolls;
-  run.rollIndexInRound = 0;
-  run.forgeRerollsLeft = 1;
-  run.phase = "PLAY";
-
-  ui.forgeModal.classList.remove("open");
-  ui.victoryModal.classList.remove("open");
-  state = "IDLE";
-  storage.saveActiveRun(run);
-
-  const newRealm = getRealmForRound(run.round);
-  syncRealmVisuals(newRealm.id !== prevRealmId);
-  tray.setDicePool(run.dice);
-  renderHUD();
-}
-
-function renderForgeCards(options, mode) {
-  ui.forgeCards.innerHTML = "";
-  options.forEach((opt) => {
-    const card = document.createElement("button");
-    card.className = "forge-card" + (opt.kind === "ascend" ? " ascend-card" : "");
-    card.innerHTML = `
-      <div class="fc-icon" style="border-color:${opt.accent}66;background:${opt.accent}1c">
-        ${renderIconSvg(opt.icon, opt.accent, 24)}
-      </div>
-      <div class="fc-body">
-        <div class="fc-badge" style="color:${opt.accent}">${opt.badge}</div>
-        <div class="fc-title">${opt.title}</div>
-        <div class="fc-desc">${opt.desc}</div>
-      </div>
-    `;
-    card.addEventListener("click", () => {
-      audio.unlock();
-      if (opt.kind === "ascend") audio.playAscend();
-      else audio.playUpgrade();
-
-      opt.apply(run);
-      run.upgradesTaken += 1;
-      syncRealmVisuals(false);
-
-      if (mode === "BOSS_CHEST") {
-        // После сундука босса сразу открываем обычную Кузницу!
-        openForgeModal(0, false);
-      } else {
-        advanceToNextRound();
-      }
-    });
-    ui.forgeCards.appendChild(card);
-  });
-}
-
-function openBossChestModal(unusedBonus = 0) {
-  state = "BOSS_CHEST";
-  run.phase = "BOSS_CHEST";
-  storage.saveActiveRun(run);
-  renderHUD();
-
-  const realm = getRealmForRound(run.round);
-  ui.forgeTitle.textContent = "СУНДУК БОССА";
-  const bonusStr = unusedBonus > 0 ? ` • Запас: +${formatNum(unusedBonus)}` : "";
-  ui.forgeSubtitle.textContent = `${realm.bossName} повержен! Выбери реликвию${bonusStr}`;
-  ui.forgeRerollBtn.style.display = "none";
-
-  renderForgeCards(generateBossChestOptions(run), "BOSS_CHEST");
-  ui.forgeModal.classList.add("open");
-}
-
-function openForgeModal(unusedBonus = 0, resetReroll = true) {
-  state = "FORGE";
-  run.phase = "FORGE";
-  if (resetReroll) run.forgeRerollsLeft = 1;
-  storage.saveActiveRun(run);
-  renderHUD();
-
-  ui.forgeTitle.textContent = "КУЗНИЦА";
-  const bonusStr = unusedBonus > 0 ? ` • Запас: +${formatNum(unusedBonus)}` : "";
-  ui.forgeSubtitle.textContent = `Раунд ${run.round} пройден! Выбери усиление${bonusStr}`;
-
-  ui.forgeRerollBtn.style.display = "inline-flex";
-  ui.forgeRerollBtn.disabled = run.forgeRerollsLeft <= 0;
-  ui.forgeRerollBtn.textContent =
-    run.forgeRerollsLeft > 0 ? `🎲 Обновить витрину (${run.forgeRerollsLeft})` : "Обновление потрачено";
-
-  renderForgeCards(generateForgeOptions(run), "FORGE");
-  ui.forgeModal.classList.add("open");
-}
-
-function openVictoryModal() {
-  state = "VICTORY";
-  run.phase = "VICTORY";
-  if (!run.victoryClaimed) {
-    run.victoryClaimed = true;
-    profile.victories = (profile.victories || 0) + 1;
-    storage.saveProfile(profile);
-  }
-  storage.saveActiveRun(run);
-
-  ui.vicScore.textContent = formatNum(run.runScore);
-  ui.vicBestRoll.textContent = formatNum(run.bestRollInRun);
-  ui.victoryModal.classList.add("open");
-  renderHUD();
-}
-
-function openGameOverModal(isNewRecord) {
-  state = "GAMEOVER";
-  storage.clearActiveRun();
-  ui.goRound.textContent = String(run.round);
-  ui.goScore.textContent = formatNum(run.runScore);
-  ui.goBestRoll.textContent = formatNum(run.bestRollInRun);
-  ui.goRecordBadge.style.display = isNewRecord ? "inline-block" : "none";
-  ui.gameoverModal.classList.add("open");
-  renderHUD();
-}
-
-function openCodexModal() {
+// --- ВЫДВИЖНАЯ ПАНЕЛЬ (КУЗНИЦА / АЛТАРЬ / РАЗЛОМ) ---
+function openDrawer(tab) {
   audio.unlock();
   audio.haptic("light");
-
-  const diceTiles = DICE_TYPES.map((t) => {
-    const known = profile.discoveredDice.includes(t);
-    const m = DICE_META[t];
-    return `<div class="cx-tile${known ? " known" : ""}"><b>${known ? m.label : "???"}</b><span>${known ? m.name : "Не открыто"}</span></div>`;
-  }).join("");
-
-  const matTiles = MATERIAL_ORDER.map((k) => {
-    const known = profile.discoveredMats.includes(k);
-    const m = MATERIAL_META[k];
-    return `<div class="cx-tile${known ? " known" : ""}">
-      <span class="cx-dot" style="background:${known ? m.swatch : "#333"}"></span>
-      <b>${known ? m.name : "???"}</b>
-      <span>${known ? m.weightLabel : "Не открыто"}</span>
-    </div>`;
-  }).join("");
-
-  const relTiles = RELICS.map((rel) => {
-    const known = profile.discoveredRelics.includes(rel.id);
-    return `<div class="cx-rel${known ? " known" : ""}" title="${known ? rel.name : "???"}">
-      ${known ? renderIconSvg(rel.icon, rel.color, 18) : `<span class="cx-q">?</span>`}
-    </div>`;
-  }).join("");
-
-  ui.codexBody.innerHTML = `
-    <div class="cx-stats">
-      <div class="go-stat"><div class="go-stat-lbl">Рекорд</div><div class="go-stat-val">${formatNum(profile.bestScore)}</div></div>
-      <div class="go-stat"><div class="go-stat-lbl">Топ бросок</div><div class="go-stat-val">${formatNum(profile.bestRoll)}</div></div>
-      <div class="go-stat"><div class="go-stat-lbl">Побед</div><div class="go-stat-val">${profile.victories || 0}</div></div>
-    </div>
-    <div class="cx-sec">Формы костей (${profile.discoveredDice.length}/${DICE_TYPES.length})</div>
-    <div class="cx-grid-4">${diceTiles}</div>
-    <div class="cx-sec">Материалы (${profile.discoveredMats.length}/${MATERIAL_ORDER.length})</div>
-    <div class="cx-grid-5">${matTiles}</div>
-    <div class="cx-sec">Реликвии (${profile.discoveredRelics.length}/${RELICS.length})</div>
-    <div class="cx-grid-rel">${relTiles}</div>
-  `;
-  ui.codexModal.classList.add("open");
+  if (activeDrawer === tab) {
+    closeDrawer();
+    return;
+  }
+  activeDrawer = tab;
+  ui.tabForge.classList.toggle("active", tab === "forge");
+  ui.tabAltar.classList.toggle("active", tab === "altar");
+  ui.tabAscend.classList.toggle("active", tab === "ascend");
+  renderDrawerContent();
+  ui.drawer.classList.add("open");
 }
 
-function startNewRun() {
-  sessionToken += 1;
-  audio.unlock();
-  audio.haptic("medium");
-  hideRollBanner();
-  ui.forgeModal.classList.remove("open");
-  ui.victoryModal.classList.remove("open");
-  ui.gameoverModal.classList.remove("open");
-
-  run = createFreshRun();
-  displayedRoundScore = 0;
-  state = "IDLE";
-  lastRenderedRealmId = -1;
-  storage.saveActiveRun(run);
-  syncRealmVisuals(false);
-  tray.setDicePool(run.dice);
-  renderHUD();
+function closeDrawer() {
+  activeDrawer = null;
+  ui.tabForge.classList.remove("active");
+  ui.tabAltar.classList.remove("active");
+  ui.tabAscend.classList.remove("active");
+  ui.drawer.classList.remove("open");
 }
 
-function triggerRoll(dirX, dirZ, power) {
-  if (state !== "IDLE" || run.rollsLeft <= 0) return;
-  audio.unlock();
-  if (ui.swipeHint) ui.swipeHint.style.opacity = "0";
-  hideRollBanner();
+function renderDrawerContent() {
+  if (activeDrawer === "forge") {
+    ui.drawerTitle.textContent = `КУЗНИЦА КОСТЕЙ (${save.dice.length}/${MAX_DICE})`;
+    let html = "";
 
-  state = "ROLLING";
-  run.rollsLeft -= 1;
+    // Купить новый слот кости
+    if (save.dice.length < MAX_DICE) {
+      const slotCost = getNextSlotCost();
+      const canBuy = save.gold >= slotCost;
+      html += `
+        <div class="upg-row highlight">
+          <div class="upg-info">
+            <div class="upg-title">+ Новая кость (d4 • Дуб)</div>
+            <div class="upg-desc">Больше костей на столе — больше урона и комбо!</div>
+          </div>
+          <button class="buy-btn" data-act="buy_slot" ${canBuy ? "" : "disabled"}>${formatNum(slotCost)} 🪙</button>
+        </div>
+      `;
+    }
+
+    // Список костей игрока с прямыми кнопками Огранки (грани) и Перековки (материал)
+    save.dice.forEach((d, idx) => {
+      const dm = DICE_META[d.type];
+      const mm = MATERIAL_META[d.material];
+
+      const fIdx = DICE_TYPES.indexOf(d.type);
+      const nextFaceKey = fIdx < DICE_TYPES.length - 1 ? DICE_TYPES[fIdx + 1] : null;
+      const evCost = getEvolveCost(d);
+
+      const mIdx = MATERIAL_ORDER.indexOf(d.material);
+      const nextMatKey = mIdx < MATERIAL_ORDER.length - 1 ? MATERIAL_ORDER[mIdx + 1] : null;
+      const rfCost = getReforgeCost(d);
+
+      let evBtnHtml = `<button class="mini-buy" disabled>МАКС</button>`;
+      if (nextFaceKey) {
+        if (evCost === null) {
+          evBtnHtml = `<button class="mini-buy" disabled>Нужен Разлом</button>`;
+        } else {
+          evBtnHtml = `<button class="mini-buy" data-act="evolve" data-id="${d.id}" ${save.gold >= evCost ? "" : "disabled"}>
+            → ${DICE_META[nextFaceKey].label} <span>${formatNum(evCost)} 🪙</span>
+          </button>`;
+        }
+      }
+
+      let rfBtnHtml = `<button class="mini-buy" disabled>МАКС</button>`;
+      if (nextMatKey) {
+        rfBtnHtml = `<button class="mini-buy" data-act="reforge" data-id="${d.id}" ${save.gold >= rfCost ? "" : "disabled"}>
+          → ${MATERIAL_META[nextMatKey].name} <span>${formatNum(rfCost)} 🪙</span>
+        </button>`;
+      }
+
+      html += `
+        <div class="die-card">
+          <div class="die-card-head">
+            <span class="die-dot" style="background:${mm.swatch}"></span>
+            <b>#${idx + 1} ${dm.label} • ${mm.name}</b>
+            <span class="die-sub">${mm.bonusShort}</span>
+          </div>
+          <div class="die-card-btns">
+            ${evBtnHtml}
+            ${rfBtnHtml}
+          </div>
+        </div>
+      `;
+    });
+
+    ui.drawerBody.innerHTML = html;
+  } else if (activeDrawer === "altar") {
+    ui.drawerTitle.textContent = "АЛТАРЬ УСИЛЕНИЙ";
+    ui.drawerBody.innerHTML = ALTAR_UPGRADES.map((u) => {
+      const lvl = save.altar[u.id] || 0;
+      const maxed = lvl >= u.maxLvl;
+      const cost = getAltarCost(u, lvl);
+      const canBuy = !maxed && save.gold >= cost;
+      return `
+        <div class="upg-row">
+          <div class="upg-info">
+            <div class="upg-title" style="color:${u.accent}">${u.name} <span class="lvl-tag">ур. ${lvl}/${u.maxLvl}</span></div>
+            <div class="upg-desc">${u.desc(lvl)}</div>
+          </div>
+          <button class="buy-btn" data-act="altar" data-id="${u.id}" ${canBuy ? "" : "disabled"}>
+            ${maxed ? "МАКС" : formatNum(cost) + " 🪙"}
+          </button>
+        </div>
+      `;
+    }).join("");
+  } else if (activeDrawer === "ascend") {
+    ui.drawerTitle.textContent = "АСТРАЛЬНЫЙ РАЗЛОМ";
+    const pending = getPendingShards();
+    let html = `
+      <div class="ascend-box">
+        <div class="ascend-info">
+          Сбросить этаж, золото и кости, чтобы получить <b>+${formatNum(pending)} ✦ Осколков Грани</b>.
+          Осколки навсегда умножают силу всех будущих забегов.
+        </div>
+        <button class="ascend-btn" data-act="do_ascend" ${pending > 0 ? "" : "disabled"}>
+          ${pending > 0 ? `ВОЗНЕСТИСЬ (+${formatNum(pending)} ✦)` : "Дойди до 10 этажа"}
+        </button>
+      </div>
+    `;
+
+    html += ASCEND_UPGRADES.map((u) => {
+      const lvl = save.ascend[u.id] || 0;
+      const maxed = lvl >= u.maxLvl;
+      const cost = getAscendCost(u, lvl);
+      const canBuy = !maxed && save.shards >= cost;
+      return `
+        <div class="upg-row">
+          <div class="upg-info">
+            <div class="upg-title" style="color:#d8b4fe">${u.name} <span class="lvl-tag">${lvl}/${u.maxLvl}</span></div>
+            <div class="upg-desc">${u.desc(lvl)}</div>
+          </div>
+          <button class="buy-btn shard-btn" data-act="asc_upg" data-id="${u.id}" ${canBuy ? "" : "disabled"}>
+            ${maxed ? "МАКС" : formatNum(cost) + " ✦"}
+          </button>
+        </div>
+      `;
+    }).join("");
+
+    ui.drawerBody.innerHTML = html;
+  }
+}
+
+ui.drawerBody.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn || btn.disabled) return;
+  audio.unlock();
+  const act = btn.dataset.act;
+
+  if (act === "buy_slot") {
+    const cost = getNextSlotCost();
+    if (save.gold < cost || save.dice.length >= MAX_DICE) return;
+    save.gold -= cost;
+    save.dice.push({ id: save.nextDieId++, type: "d4", material: "wood" });
+    audio.playUpgrade();
+    tray.setDicePool(save.dice);
+    storage.save(save);
+    renderHUD();
+  } else if (act === "evolve") {
+    const die = save.dice.find((d) => String(d.id) === btn.dataset.id);
+    if (!die) return;
+    const cost = getEvolveCost(die);
+    if (cost === null || save.gold < cost) return;
+    save.gold -= cost;
+    const nextType = DICE_TYPES[DICE_TYPES.indexOf(die.type) + 1];
+    die.type = nextType;
+    if (nextType === "d36" || nextType === "d64") audio.playAscend();
+    else audio.playUpgrade();
+    tray.setDicePool(save.dice);
+    storage.save(save);
+    renderHUD();
+  } else if (act === "reforge") {
+    const die = save.dice.find((d) => String(d.id) === btn.dataset.id);
+    if (!die) return;
+    const cost = getReforgeCost(die);
+    if (save.gold < cost) return;
+    save.gold -= cost;
+    die.material = MATERIAL_ORDER[MATERIAL_ORDER.indexOf(die.material) + 1];
+    audio.playUpgrade();
+    tray.setDicePool(save.dice);
+    storage.save(save);
+    renderHUD();
+  } else if (act === "altar") {
+    const upg = ALTAR_UPGRADES.find((u) => u.id === btn.dataset.id);
+    if (!upg) return;
+    const lvl = save.altar[upg.id] || 0;
+    const cost = getAltarCost(upg, lvl);
+    if (lvl >= upg.maxLvl || save.gold < cost) return;
+    save.gold -= cost;
+    save.altar[upg.id] = lvl + 1;
+    audio.playUpgrade();
+    storage.save(save);
+    renderHUD();
+    scheduleAutoRoll();
+  } else if (act === "asc_upg") {
+    const upg = ASCEND_UPGRADES.find((u) => u.id === btn.dataset.id);
+    if (!upg) return;
+    const lvl = save.ascend[upg.id] || 0;
+    const cost = getAscendCost(upg, lvl);
+    if (lvl >= upg.maxLvl || save.shards < cost) return;
+    save.shards -= cost;
+    save.ascend[upg.id] = lvl + 1;
+    audio.playAscend();
+    storage.save(save);
+    renderHUD();
+  } else if (act === "do_ascend") {
+    const gain = getPendingShards();
+    if (gain <= 0) return;
+    audio.playAscend();
+    const keepShards = save.shards + gain;
+    const keepAscend = { ...save.ascend };
+    const keepTotalAsc = (save.totalAscensions || 0) + 1;
+    const keepMuted = save.muted;
+
+    save = createInitialSave();
+    save.shards = keepShards;
+    save.ascend = keepAscend;
+    save.totalAscensions = keepTotalAsc;
+    save.muted = keepMuted;
+
+    lastRealmId = -1;
+    syncRealm();
+    tray.setDicePool(save.dice);
+    tray.celebrateBurst();
+    storage.save(save);
+    renderHUD();
+    showToast(`Вознесение! Получено +${formatNum(gain)} ✦ Осколков`, 3000);
+  }
+});
+
+// --- БОЕВОЙ ЦИКЛ И АВТОБРОСОК ---
+function triggerRoll(dirX, dirZ, power, isAuto = false) {
+  if (isRolling) return;
+  clearTimeout(autoTimer);
+  if (!isAuto && ui.swipeHint) ui.swipeHint.style.opacity = "0";
+  isRolling = true;
   renderHUD();
-  tray.throwDice(dirX, dirZ, power);
+  tray.throwDice(dirX, dirZ, power, isAuto);
+}
+
+function scheduleAutoRoll() {
+  clearTimeout(autoTimer);
+  const lvl = save.altar.auto_roll || 0;
+  if (lvl <= 0 || !save.autoEnabled || isRolling) return;
+  const delayMs = Math.max(700, Math.round((2.8 - (lvl - 1) * 0.32) * 1000));
+  autoTimer = setTimeout(() => {
+    if (!isRolling && save.autoEnabled && (save.altar.auto_roll || 0) > 0) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      triggerRoll(Math.cos(a), Math.sin(a), 0.95, true);
+    }
+  }, delayMs);
 }
 
 function handleRollComplete(payload) {
-  const token = sessionToken;
-  state = "RESOLVING";
-  const realm = getRealmForRound(run.round);
-  const evalRes = evaluateRoll(payload, run, realm);
-  run.rollIndexInRound += 1;
+  isRolling = false;
+  const res = evaluateDamage(payload);
 
   tray.showBadges(payload.dice);
-  audio.playSettle(evalRes.hasCrit, evalRes.comboCount, evalRes.bigMult);
-
-  if (evalRes.bigMult || evalRes.hasCrit || evalRes.runeCount > 0) {
-    tray.pulseRune(evalRes.bigMult ? 1.65 : evalRes.hasCrit ? 1.4 : 1.0);
-  }
-  if (evalRes.bigMult || evalRes.hasCrit || evalRes.total >= run.target * 0.55) {
-    tray.addShake(evalRes.bigMult ? 0.20 : evalRes.hasCrit ? 0.15 : 0.10);
+  if (res.hasCrit || res.runeCount > 0) {
+    tray.pulseRune(res.hasCrit ? 1.45 : 0.95);
   }
 
-  run.roundScore += evalRes.total;
-  run.runScore += evalRes.total;
-  if (evalRes.total > run.bestRollInRun) run.bestRollInRun = evalRes.total;
+  // Удар по монстру
+  save.monsterHp = Math.max(0, save.monsterHp - res.damage);
+  audio.playHit(res.hasCrit);
 
-  let profileChanged = false;
-  if (evalRes.total > profile.bestRoll) {
-    profile.bestRoll = evalRes.total;
-    profileChanged = true;
-  }
+  ui.monsterCard.classList.remove("hit");
+  void ui.monsterCard.offsetWidth;
+  ui.monsterCard.classList.add("hit");
 
-  const cleared = run.roundScore >= run.target;
-  let unusedBonus = 0;
-  if (cleared && run.rollsLeft > 0) {
-    unusedBonus = Math.round(run.target * 0.15 * run.rollsLeft);
-    run.runScore += unusedBonus;
-    if (run.relics.includes("time_shard")) {
-      run.savedRollsStacks += run.rollsLeft;
-    }
-  }
+  const tagHint = res.tags.length > 0 ? ` (${res.tags[0]})` : "";
+  spawnFloatingDamage(`-${formatNum(res.damage)}${tagHint}`, res.hasCrit, false);
 
-  let isNewBestScore = false;
-  if (run.runScore > profile.bestScore) {
-    profile.bestScore = run.runScore;
-    isNewBestScore = true;
-    profileChanged = true;
-  }
-  if (cleared && run.round > profile.bestRound) {
-    profile.bestRound = run.round;
-    profileChanged = true;
-  }
-
-  const extraText = cleared
-    ? unusedBonus > 0
-      ? `Цель пробита! Бонус за запас: +${formatNum(unusedBonus)}`
-      : "Цель пробита!"
-    : "";
-  showRollBanner(evalRes, extraText);
-  animateScoreTo(run.roundScore);
-
-  if (cleared) {
-    if (profileChanged) storage.saveProfile(profile);
-    const isFinalBoss = run.round === FINAL_BOSS_ROUND && !run.victoryClaimed;
-    const isMidBoss = (run.round === 3 || run.round === 6 || run.round === 9) && run.relics.length < MAX_RELICS;
+  if (save.monsterHp <= 0) {
+    const mon = getMonsterForFloor(save.floor);
+    const goldGain = getGoldReward(save.floor);
+    save.gold += goldGain;
+    save.totalGoldEarned += goldGain;
+    audio.playKill(mon.isBoss);
+    if (mon.isBoss) tray.celebrateBurst();
 
     setTimeout(() => {
-      if (token !== sessionToken) return;
-      if (isFinalBoss) audio.playVictory();
-      else audio.playRoundWin();
-      tray.celebrateBurst();
-    }, 240);
+      spawnFloatingDamage(`+${formatNum(goldGain)} 🪙`, false, true);
+    }, 140);
 
-    setTimeout(() => {
-      if (token !== sessionToken) return;
-      if (isFinalBoss) {
-        openVictoryModal();
-      } else if (isMidBoss) {
-        openBossChestModal(unusedBonus);
-      } else {
-        openForgeModal(unusedBonus, true);
+    // Продвижение по этажам (3 обычных монстра или 1 Босс -> следующий этаж)
+    if (mon.isBoss) {
+      save.floor += 1;
+      save.killsOnFloor = 0;
+      if (save.floor > save.maxFloor) save.maxFloor = save.floor;
+      showToast(`Босс повержен! Открыт Этаж ${save.floor}`, 2400);
+    } else {
+      save.killsOnFloor += 1;
+      if (save.killsOnFloor >= 3) {
+        save.floor += 1;
+        save.killsOnFloor = 0;
+        if (save.floor > save.maxFloor) save.maxFloor = save.floor;
       }
-    }, 980);
-  } else if (run.rollsLeft <= 0) {
-    profile.totalRuns = (profile.totalRuns || 0) + 1;
-    storage.saveProfile(profile);
-    setTimeout(() => {
-      if (token !== sessionToken) return;
-      audio.playGameOver();
-      openGameOverModal(isNewBestScore);
-    }, 850);
-  } else {
-    if (profileChanged) storage.saveProfile(profile);
-    state = "IDLE";
-    storage.saveActiveRun(run);
-    renderHUD();
+    }
+
+    const nextMon = getMonsterForFloor(save.floor);
+    save.monsterHp = nextMon.hp;
+    save.monsterMaxHp = nextMon.hp;
+    syncRealm();
   }
+
+  storage.save(save);
+  renderHUD();
+  scheduleAutoRoll();
 }
 
 // --- ИНИЦИАЛИЗАЦИЯ 3D-ДВИЖКА ---
@@ -1034,107 +688,104 @@ const tray = new TrayEngine({
   container: document.getElementById("canvas-wrap"),
   labelsLayer: document.getElementById("labels-layer"),
   audio,
-  canInteract: () => state === "IDLE" && run.rollsLeft > 0,
-  onSwipeThrow: (nx, ny, spd) => triggerRoll(nx, ny, spd),
+  canInteract: () => !isRolling,
+  onSwipeThrow: (nx, ny, spd) => triggerRoll(nx, ny, spd, false),
   onRollComplete: (payload) => handleRollComplete(payload)
 });
 
-// --- ОБРАБОТЧИКИ UI ---
+// --- КНОПКИ ---
 ui.rollBtn.addEventListener("click", () => {
-  const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.0;
-  triggerRoll(Math.cos(a), Math.sin(a), 1.0);
-});
-
-ui.forgeRerollBtn.addEventListener("click", () => {
-  if (state !== "FORGE" || run.forgeRerollsLeft <= 0) return;
   audio.unlock();
-  audio.haptic("medium");
-  run.forgeRerollsLeft -= 1;
-  storage.saveActiveRun(run);
-  openForgeModal(0, false);
+  const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.1;
+  triggerRoll(Math.cos(a), Math.sin(a), 1.0, false);
 });
 
-ui.vicEndlessBtn.addEventListener("click", () => {
+ui.autoBtn.addEventListener("click", () => {
   audio.unlock();
-  audio.playAscend();
-  ui.victoryModal.classList.remove("open");
-  openForgeModal(0, true);
-});
-
-ui.vicNewRunBtn.addEventListener("click", startNewRun);
-ui.newRunBtn.addEventListener("click", startNewRun);
-
-ui.codexBtn.addEventListener("click", openCodexModal);
-ui.codexCloseBtn.addEventListener("click", () => ui.codexModal.classList.remove("open"));
-ui.codexModal.addEventListener("click", (e) => {
-  if (e.target === ui.codexModal) ui.codexModal.classList.remove("open");
-});
-
-// Подсказки при тапе по реликвии или кости в мешочке
-ui.relicStrip.addEventListener("click", (e) => {
-  const btn = e.target.closest(".relic-chip");
-  if (!btn) return;
-  const rel = RELIC_BY_ID[btn.dataset.rid];
-  if (rel) {
-    audio.haptic("light");
-    showToast(rel.name, rel.desc, 3200);
-  }
-});
-
-ui.pouchRow.addEventListener("click", (e) => {
-  const btn = e.target.closest(".pouch-chip");
-  if (!btn) return;
-  const die = run.dice.find((d) => String(d.id) === btn.dataset.did);
-  if (!die) return;
-  const dm = DICE_META[die.type];
-  const mm = MATERIAL_META[die.material];
   audio.haptic("light");
-  const title = `${dm.name} (${dm.label}) • ${mm.name} [${mm.weightLabel}]`;
-  const sub = dm.special ? `${dm.special}. ${mm.bonusDesc}` : mm.bonusDesc;
-  showToast(title, sub, 3200);
+  save.autoEnabled = !save.autoEnabled;
+  storage.save(save);
+  renderHUD();
+  if (save.autoEnabled) scheduleAutoRoll();
+  else clearTimeout(autoTimer);
 });
+
+ui.floorPrevBtn.addEventListener("click", () => {
+  if (save.floor <= 1) return;
+  audio.unlock();
+  audio.haptic("light");
+  save.floor -= 1;
+  save.killsOnFloor = 0;
+  const mon = getMonsterForFloor(save.floor);
+  save.monsterHp = mon.hp;
+  save.monsterMaxHp = mon.hp;
+  syncRealm();
+  storage.save(save);
+  renderHUD();
+});
+
+ui.floorNextBtn.addEventListener("click", () => {
+  if (save.floor >= save.maxFloor) return;
+  audio.unlock();
+  audio.haptic("light");
+  save.floor += 1;
+  save.killsOnFloor = 0;
+  const mon = getMonsterForFloor(save.floor);
+  save.monsterHp = mon.hp;
+  save.monsterMaxHp = mon.hp;
+  syncRealm();
+  storage.save(save);
+  renderHUD();
+});
+
+ui.tabForge.addEventListener("click", () => openDrawer("forge"));
+ui.tabAltar.addEventListener("click", () => openDrawer("altar"));
+ui.tabAscend.addEventListener("click", () => openDrawer("ascend"));
+ui.drawerClose.addEventListener("click", closeDrawer);
 
 ui.muteBtn.addEventListener("click", () => {
   audio.unlock();
-  profile.muted = audio.toggleMute();
-  storage.saveProfile(profile);
+  save.muted = audio.toggleMute();
+  storage.save(save);
   renderHUD();
 });
 
-let restartArmed = false;
-let restartTimer = null;
-ui.restartBtn.addEventListener("click", () => {
+ui.helpBtn.addEventListener("click", () => {
   audio.unlock();
-  if (!restartArmed) {
-    restartArmed = true;
-    ui.restartBtn.classList.add("armed");
-    ui.restartBtn.textContent = "↻?";
-    audio.haptic("light");
-    clearTimeout(restartTimer);
-    restartTimer = setTimeout(() => {
-      restartArmed = false;
-      ui.restartBtn.classList.remove("armed");
-      ui.restartBtn.textContent = "↻";
-    }, 2500);
-    return;
-  }
-  restartArmed = false;
-  clearTimeout(restartTimer);
-  ui.restartBtn.classList.remove("armed");
-  ui.restartBtn.textContent = "↻";
-  startNewRun();
+  audio.haptic("light");
+  ui.helpModal.classList.add("open");
+});
+ui.helpClose.addEventListener("click", () => ui.helpModal.classList.remove("open"));
+ui.helpModal.addEventListener("click", (e) => {
+  if (e.target === ui.helpModal) ui.helpModal.classList.remove("open");
 });
 
-// --- ЗАПУСК ---
-syncRealmVisuals(false);
-tray.setDicePool(run.dice);
+// --- СТАРТ И ОФЛАЙН-НАГРАДА ---
+syncRealm();
+tray.setDicePool(save.dice);
 renderHUD();
+scheduleAutoRoll();
 
-if (run.phase === "BOSS_CHEST") openBossChestModal(0);
-else if (run.phase === "FORGE") openForgeModal(0, false);
-else if (run.phase === "VICTORY") openVictoryModal();
+if (save.savedAt && (save.altar.auto_roll || 0) > 0) {
+  const awaySec = Math.min(3600 * 4, Math.floor((Date.now() - save.savedAt) / 1000));
+  if (awaySec >= 60) {
+    const offlineGold = Math.round((awaySec / 12) * getGoldReward(save.floor) * 0.35);
+    if (offlineGold > 0) {
+      save.gold += offlineGold;
+      save.totalGoldEarned += offlineGold;
+      storage.save(save);
+      renderHUD();
+      showToast(`Голем добыл пока вас не было: +${formatNum(offlineGold)} 🪙`, 3200);
+    }
+  }
+}
 
-storage.syncFromCloud(profile).then((merged) => {
-  profile = merged;
-  renderHUD();
+storage.loadCloud().then((cloud) => {
+  if (cloud && cloud.totalGoldEarned > save.totalGoldEarned) {
+    save = normalizeSave(cloud);
+    syncRealm();
+    tray.setDicePool(save.dice);
+    renderHUD();
+    scheduleAutoRoll();
+  }
 });

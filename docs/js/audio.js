@@ -41,11 +41,11 @@ export class AudioEngine {
     } catch (_) {}
   }
 
-  playThrow() {
-    this.haptic("medium");
+  playThrow(isAuto = false) {
+    if (!isAuto) this.haptic("medium");
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.14);
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.13);
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
@@ -58,13 +58,14 @@ export class AudioEngine {
     const filter = this.ctx.createBiquadFilter();
     filter.type = "bandpass";
     filter.frequency.setValueAtTime(480, now);
-    filter.frequency.exponentialRampToValueAtTime(1350, now + 0.12);
+    filter.frequency.exponentialRampToValueAtTime(1320, now + 0.11);
     filter.Q.value = 1.2;
 
     const gain = this.ctx.createGain();
+    const peak = isAuto ? 0.08 : 0.15;
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.15, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
 
     noise.connect(filter);
     filter.connect(gain);
@@ -72,7 +73,6 @@ export class AudioEngine {
     noise.start(now);
   }
 
-  // Звук и вибрация с ощущением реального веса материала
   playImpact(speed, material = "wood", isWall = false, thudWeight = 0.25) {
     const nowMs = performance.now();
     if (speed < 0.75 || nowMs - this.lastImpactTime < 30) return;
@@ -87,7 +87,6 @@ export class AudioEngine {
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
 
-    // 1. Низкочастотный «удар веса» о деревянную столешницу (особенно слышен для Бронзы и Обсидиана)
     if (thudWeight >= 0.35 && norm > 0.12) {
       const subOsc = this.ctx.createOscillator();
       subOsc.type = "sine";
@@ -107,7 +106,6 @@ export class AudioEngine {
       subOsc.stop(now + 0.115);
     }
 
-    // 2. Тембр самого материала
     const profiles = {
       wood:     { base: 310,  overtone: 1.5,  q: 3.2,  decay: 0.06,  ring: 0.20, wave: "triangle" },
       bronze:   { base: 520,  overtone: 2.76, q: 11.0, decay: 0.16,  ring: 0.28, wave: "sine" },
@@ -132,7 +130,6 @@ export class AudioEngine {
     osc.start(now);
     osc.stop(now + p.decay + 0.015);
 
-    // Обертон для металла, самоцвета и эфира
     if (material !== "wood" && norm > 0.2) {
       const ov = this.ctx.createOscillator();
       ov.type = "sine";
@@ -146,7 +143,6 @@ export class AudioEngine {
       ov.stop(now + p.decay + 0.01);
     }
 
-    // Короткий щелчок контакта
     const nLen = Math.floor(this.ctx.sampleRate * 0.03);
     const nBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
     const ch = nBuf.getChannelData(0);
@@ -171,7 +167,7 @@ export class AudioEngine {
     noise.start(now);
   }
 
-  _playChord(notes, step = 0.055, vol = 0.075, dur = 0.36, type = "sine") {
+  _playChord(notes, step = 0.05, vol = 0.075, dur = 0.34, type = "sine") {
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
     notes.forEach((freq, idx) => {
@@ -182,7 +178,7 @@ export class AudioEngine {
 
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, start);
-      g.gain.linearRampToValueAtTime(vol, start + 0.016);
+      g.gain.linearRampToValueAtTime(vol, start + 0.014);
       g.gain.exponentialRampToValueAtTime(0.0005, start + dur);
 
       osc.connect(g);
@@ -192,43 +188,46 @@ export class AudioEngine {
     });
   }
 
-  playSettle(hasCrit = false, comboCount = 0, bigMult = false) {
-    if (bigMult || hasCrit || comboCount >= 2) this.haptic("success");
-    else this.haptic("light");
+  playHit(isCrit = false) {
+    this.haptic(isCrit ? "heavy" : "light");
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = isCrit ? "sawtooth" : "triangle";
+    osc.frequency.setValueAtTime(isCrit ? 220 : 155, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.11);
 
-    if (bigMult) {
-      this._playChord([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.04, 0.09, 0.52, "triangle");
-    } else if (hasCrit) {
-      this._playChord([523.25, 659.25, 783.99, 1046.5], 0.045, 0.085, 0.42, "sine");
-    } else if (comboCount > 0) {
-      this._playChord([440, 554.37, 659.25], 0.045, 0.065, 0.3, "sine");
-    } else {
-      this._playChord([349.23, 440], 0.04, 0.045, 0.2, "sine");
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(isCrit ? 0.14 : 0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+    osc.connect(g);
+    g.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+
+    if (isCrit) {
+      this._playChord([659.25, 987.77, 1318.5], 0.03, 0.06, 0.28, "sine");
     }
   }
 
-  playRoundWin() {
+  playKill(isBoss = false) {
     this.haptic("success");
-    this._playChord([392.0, 493.88, 587.33, 783.99, 987.77], 0.065, 0.09, 0.55, "triangle");
-  }
-
-  playVictory() {
-    this.haptic("success");
-    this._playChord([261.63, 329.63, 392.0, 523.25, 659.25, 783.99, 1046.5], 0.075, 0.095, 0.85, "triangle");
+    if (isBoss) {
+      this._playChord([392.0, 493.88, 587.33, 783.99, 1046.5], 0.06, 0.09, 0.62, "triangle");
+    } else {
+      // Звон золотых монет
+      this._playChord([987.77, 1318.51, 1567.98], 0.045, 0.065, 0.28, "sine");
+    }
   }
 
   playUpgrade() {
     this.haptic("medium");
-    this._playChord([587.33, 880.0], 0.05, 0.08, 0.34, "triangle");
+    this._playChord([523.25, 783.99], 0.045, 0.075, 0.3, "triangle");
   }
 
   playAscend() {
     this.haptic("heavy");
     this._playChord([293.66, 440.0, 587.33, 880.0, 1174.66], 0.06, 0.09, 0.72, "sine");
-  }
-
-  playGameOver() {
-    this.haptic("error");
-    this._playChord([329.63, 293.66, 246.94, 196.0], 0.11, 0.08, 0.48, "sawtooth");
   }
 }
