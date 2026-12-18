@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Этап 1.5 — 3D Поднос HDR</title>
+  <title>Лишняя грань — Этап 2</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,7 +29,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #0c0a0e;
+      background: #09080c;
       color: #f0e6d2;
       font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
     }
@@ -39,68 +39,122 @@
       width: 100%;
       height: 100dvh;
     }
-    .top-bar {
+
+    .hud-top {
+      padding: 8px 12px 6px;
+      background: linear-gradient(180deg, rgba(12, 10, 16, 0.98), rgba(12, 10, 16, 0.72));
+      border-bottom: 1px solid rgba(212, 175, 55, 0.16);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      z-index: 10;
+    }
+    .hud-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 14px 6px;
-      background: linear-gradient(180deg, rgba(12, 10, 14, 0.96), rgba(12, 10, 14, 0.4));
-      z-index: 10;
-    }
-    .stat-pill {
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(212, 175, 55, 0.3);
-      border-radius: 12px;
-      padding: 5px 12px;
-    }
-    .stat-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      color: #a3957c;
-    }
-    .stat-val {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 19px;
-      font-weight: 700;
-      color: #f3d27a;
-      min-width: 24px;
-      text-align: center;
-    }
-    .top-right {
-      display: flex;
-      align-items: center;
       gap: 8px;
     }
-    .icon-btn {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
+    .hud-left, .hud-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(212, 175, 55, 0.28);
+      border-radius: 10px;
+      padding: 4px 10px;
+    }
+    .pill-lbl {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #9e917a;
+    }
+    .pill-val {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 15px;
+      font-weight: 700;
+      color: #f3d27a;
+    }
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      border: 1px solid rgba(212, 175, 55, 0.25);
       background: rgba(255, 255, 255, 0.05);
-      color: #f0e6d2;
-      font-size: 16px;
+      color: #e9dec8;
+      font-size: 14px;
+      font-weight: 700;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
     }
-    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn.armed {
+      border-color: #f87171;
+      color: #fca5a5;
+      background: rgba(248, 113, 113, 0.16);
+    }
+    .icon-btn:active { transform: scale(0.93); }
+
+    .target-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .target-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 11px;
+    }
+    .target-score {
+      font-weight: 700;
+      color: #f7e4b2;
+    }
+    .target-score span {
+      color: #9e917a;
+      font-weight: 500;
+    }
+    .run-total {
+      font-size: 11px;
+      color: #9e917a;
+    }
+    .run-total b {
+      color: #e5c675;
+    }
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(212, 175, 55, 0.22);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #b67d22, #f3cd66);
+      box-shadow: 0 0 12px rgba(243, 205, 102, 0.55);
+      transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .progress-fill.cleared {
+      background: linear-gradient(90deg, #10b981, #6ee7b7);
+      box-shadow: 0 0 14px rgba(110, 231, 183, 0.7);
+    }
 
     #stage-area {
       position: relative;
       flex: 1;
       min-height: 0;
     }
-    #canvas-wrap {
-      width: 100%;
-      height: 100%;
-      touch-action: none;
-    }
-    #canvas-wrap canvas {
+    #canvas-wrap, #canvas-wrap canvas {
       display: block;
       width: 100%;
       height: 100%;
@@ -117,7 +171,7 @@
       transform: translate(-50%, -50%);
       padding: 2px 8px;
       border-radius: 999px;
-      background: rgba(14, 12, 18, 0.86);
+      background: rgba(14, 12, 18, 0.88);
       border: 1px solid rgba(226, 188, 92, 0.55);
       color: #f7e4b2;
       font-family: "Cinzel", Georgia, serif;
@@ -132,9 +186,14 @@
     }
     .die-badge.crit {
       border-color: #ffe37d;
-      background: linear-gradient(180deg, rgba(102, 66, 12, 0.95), rgba(40, 22, 6, 0.95));
+      background: linear-gradient(180deg, rgba(102, 66, 12, 0.96), rgba(40, 22, 6, 0.96));
       color: #fff6c9;
-      box-shadow: 0 0 18px rgba(255, 206, 84, 0.72);
+      box-shadow: 0 0 18px rgba(255, 206, 84, 0.75);
+    }
+    .die-badge.rune {
+      border-color: #7dd3fc;
+      color: #e0f2fe;
+      box-shadow: 0 0 14px rgba(125, 211, 252, 0.55);
     }
     .die-badge.fumble {
       border-color: rgba(235, 90, 90, 0.7);
@@ -146,9 +205,71 @@
       letter-spacing: 0.5px;
       color: #ffe37d;
     }
+    .rune-tag {
+      color: #7dd3fc;
+      font-size: 11px;
+    }
     @keyframes popIn {
       0% { opacity: 0; transform: translate(-50%, -20%) scale(0.6); }
       100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    }
+
+    #roll-banner {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translate(-50%, -10px) scale(0.94);
+      opacity: 0;
+      pointer-events: none;
+      background: rgba(14, 11, 20, 0.9);
+      border: 1px solid rgba(235, 192, 92, 0.5);
+      border-radius: 14px;
+      padding: 7px 14px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      transition: opacity 0.22s ease, transform 0.25s cubic-bezier(0.2, 1.3, 0.4, 1);
+      text-align: center;
+      max-width: 92%;
+      z-index: 8;
+    }
+    #roll-banner.show {
+      opacity: 1;
+      transform: translate(-50%, 0) scale(1);
+    }
+    .banner-math {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 6px;
+      font-family: "Cinzel", Georgia, serif;
+      font-weight: 700;
+    }
+    .b-base { font-size: 16px; color: #e2d8c3; }
+    .b-x, .b-eq { font-size: 13px; color: #9c8f78; }
+    .b-mult { font-size: 16px; color: #7dd3fc; }
+    .b-total { font-size: 20px; color: #ffe37d; text-shadow: 0 0 12px rgba(255, 214, 96, 0.5); }
+    .banner-tags {
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 4px;
+    }
+    .combo-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      letter-spacing: 0.3px;
+    }
+    .tag-crit { background: rgba(255, 208, 84, 0.2); color: #ffe37d; border: 1px solid rgba(255, 208, 84, 0.45); }
+    .tag-rune { background: rgba(125, 211, 252, 0.16); color: #bae6fd; border: 1px solid rgba(125, 211, 252, 0.4); }
+    .tag-combo { background: rgba(196, 181, 253, 0.18); color: #ddd6fe; border: 1px solid rgba(196, 181, 253, 0.42); }
+    .tag-mat { background: rgba(251, 146, 60, 0.18); color: #fed7aa; border: 1px solid rgba(251, 146, 60, 0.4); }
+    .banner-extra {
+      margin-top: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #6ee7b7;
     }
 
     #swipe-hint {
@@ -157,8 +278,8 @@
       left: 50%;
       transform: translateX(-50%);
       font-size: 11px;
-      color: rgba(235, 215, 175, 0.72);
-      background: rgba(12, 10, 16, 0.65);
+      color: rgba(235, 215, 175, 0.78);
+      background: rgba(12, 10, 16, 0.72);
       padding: 4px 12px;
       border-radius: 999px;
       pointer-events: none;
@@ -168,121 +289,291 @@
 
     .controls {
       padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
-      background: linear-gradient(180deg, rgba(16, 13, 20, 0.94), #0c0a0e);
+      background: linear-gradient(180deg, rgba(16, 13, 20, 0.96), #09080c);
       border-top: 1px solid rgba(212, 175, 55, 0.22);
       display: flex;
       flex-direction: column;
       gap: 8px;
       z-index: 10;
     }
-    .row-scroll {
-      display: flex;
-      gap: 6px;
-      justify-content: space-between;
-    }
-    .chip-btn {
-      flex: 1;
-      padding: 7px 0;
-      border-radius: 9px;
-      border: 1px solid rgba(212, 175, 55, 0.26);
-      background: rgba(255, 255, 255, 0.04);
-      color: #e9d9b4;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .chip-btn:active {
-      background: rgba(212, 175, 55, 0.22);
-      transform: scale(0.95);
-    }
-    .mat-btn {
-      flex: 1;
-      padding: 6px 4px;
-      border-radius: 9px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      background: rgba(255, 255, 255, 0.03);
-      color: #b8ae9c;
-      font-size: 11px;
-      font-weight: 600;
+    .pouch-bar {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 5px;
-      cursor: pointer;
-    }
-    .mat-btn.active {
-      border-color: #e4bc5a;
-      background: rgba(228, 188, 90, 0.14);
-      color: #fff0c7;
-    }
-    .swatch {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      flex-shrink: 0;
-    }
-    .action-row {
-      display: flex;
+      justify-content: space-between;
       gap: 8px;
     }
-    .roll-btn {
+    .pouch-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
       flex: 1;
-      padding: 12px;
+    }
+    .pouch-chip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 7px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 11px;
+      font-weight: 600;
+      color: #e9dec8;
+    }
+    .pouch-chip .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+    }
+    .rolls-pips {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding-left: 4px;
+    }
+    .pip {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      transition: all 0.25s ease;
+    }
+    .pip.lit {
+      background: #ffbe4f;
+      border-color: #fff0b8;
+      box-shadow: 0 0 8px rgba(255, 176, 56, 0.85);
+    }
+    .roll-btn {
+      width: 100%;
+      padding: 13px;
       border-radius: 12px;
       border: 1px solid #dfb452;
-      background: linear-gradient(180deg, #4b3516, #281a0a);
+      background: linear-gradient(180deg, #523917, #291a09);
       color: #ffe9a8;
       font-family: "Cinzel", Georgia, serif;
       font-size: 16px;
       font-weight: 700;
       letter-spacing: 1.4px;
-      box-shadow: 0 4px 16px rgba(214, 160, 56, 0.22);
+      box-shadow: 0 4px 18px rgba(214, 160, 56, 0.24);
       cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.1s ease;
     }
-    .roll-btn:active { transform: scale(0.98); }
-    .reset-btn {
-      padding: 0 14px;
-      border-radius: 12px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.05);
-      color: #c5baa4;
+    .roll-btn:active:not(:disabled) { transform: scale(0.98); }
+    .roll-btn:disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 5, 10, 0.82);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.24s ease;
+      z-index: 40;
+    }
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 356px;
+      background: linear-gradient(180deg, #1b1624, #100d15);
+      border: 1px solid rgba(224, 180, 78, 0.42);
+      border-radius: 18px;
+      padding: 18px 14px 16px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
+    }
+    .modal-title {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 19px;
+      font-weight: 700;
+      color: #f5d47a;
+      text-align: center;
+      letter-spacing: 0.8px;
+    }
+    .modal-sub {
+      margin-top: 4px;
       font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
+      color: #a89c86;
+      text-align: center;
     }
-    .reset-btn:active { transform: scale(0.95); }
+    .forge-cards {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .forge-card {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 12px;
+      border-radius: 13px;
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      background: rgba(255, 255, 255, 0.04);
+      color: #f2e8d4;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .forge-card:active {
+      transform: scale(0.97);
+      border-color: #f3d27a;
+      background: rgba(243, 210, 122, 0.12);
+    }
+    .fc-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+      border: 1px solid;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .fc-badge {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+    }
+    .fc-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-top: 1px;
+      color: #fff4d6;
+    }
+    .fc-desc {
+      font-size: 11px;
+      color: #b4a996;
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+
+    .go-stats {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+    .go-stat {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 11px;
+      padding: 10px 6px;
+      text-align: center;
+    }
+    .go-stat-lbl {
+      font-size: 10px;
+      color: #9e917a;
+      text-transform: uppercase;
+    }
+    .go-stat-val {
+      margin-top: 4px;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 17px;
+      font-weight: 700;
+      color: #f5d47a;
+    }
+    .record-pill {
+      display: none;
+      margin: 10px auto 0;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(255, 214, 96, 0.18);
+      border: 1px solid #f5d47a;
+      color: #ffe9a8;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+    }
   </style>
 </head>
 <body>
   <div class="app">
-    <div class="top-bar">
-      <div class="stat-pill">
-        <span class="stat-label">Сумма</span>
-        <span class="stat-val" id="total-value">—</span>
-      </div>
-      <div class="top-right">
-        <div class="stat-pill">
-          <span class="stat-label">Кости</span>
-          <span class="stat-val" id="dice-count" style="font-size:15px;">0/8</span>
+    <div class="hud-top">
+      <div class="hud-row">
+        <div class="hud-left">
+          <div class="pill">
+            <span class="pill-lbl">Раунд</span>
+            <span class="pill-val" id="round-num">1</span>
+          </div>
+          <div class="pill">
+            <span class="pill-lbl">Рекорд</span>
+            <span class="pill-val" id="best-score">0</span>
+          </div>
         </div>
-        <button class="icon-btn" id="mute-btn" title="Звук">🔊</button>
+        <div class="hud-right">
+          <button class="icon-btn" id="restart-btn" title="Новый забег">↻</button>
+          <button class="icon-btn" id="mute-btn" title="Звук">🔊</button>
+        </div>
+      </div>
+
+      <div class="target-wrap">
+        <div class="target-meta">
+          <div class="target-score"><b id="score-now">0</b> <span>/ <span id="score-target">35</span></span></div>
+          <div class="run-total">Забег: <b id="run-score-val">0</b></div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
       </div>
     </div>
 
     <div id="stage-area">
       <div id="canvas-wrap"></div>
       <div id="labels-layer"></div>
-      <div id="swipe-hint">Свайпни по столу, чтобы бросить кости</div>
+      <div id="roll-banner"></div>
+      <div id="swipe-hint">Свайпни по столу • Центр круга даёт +50%</div>
     </div>
 
     <div class="controls">
-      <div class="row-scroll" id="dice-bar"></div>
-      <div class="row-scroll" id="mat-bar"></div>
-      <div class="action-row">
-        <button class="roll-btn" id="roll-btn">БРОСИТЬ</button>
-        <button class="reset-btn" id="clear-btn">Сброс</button>
+      <div class="pouch-bar">
+        <div class="pouch-row" id="pouch-row"></div>
+        <div class="rolls-pips" id="rolls-pips"></div>
       </div>
+      <button class="roll-btn" id="roll-btn">БРОСИТЬ (4)</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="forge-modal">
+    <div class="modal-box">
+      <div class="modal-title">КУЗНИЦА</div>
+      <div class="modal-sub" id="forge-subtitle">Выбери усиление</div>
+      <div class="forge-cards" id="forge-cards"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="gameover-modal">
+    <div class="modal-box" style="text-align:center;">
+      <div class="modal-title">ФАКЕЛ ПОГАС</div>
+      <div class="modal-sub">Броски закончились до пробития цели</div>
+      <div class="record-pill" id="go-record-badge">★ НОВЫЙ РЕКОРД ★</div>
+      <div class="go-stats">
+        <div class="go-stat">
+          <div class="go-stat-lbl">Раунд</div>
+          <div class="go-stat-val" id="go-round">1</div>
+        </div>
+        <div class="go-stat">
+          <div class="go-stat-lbl">Счёт</div>
+          <div class="go-stat-val" id="go-score">0</div>
+        </div>
+        <div class="go-stat">
+          <div class="go-stat-lbl">Топ бросок</div>
+          <div class="go-stat-val" id="go-best-roll">0</div>
+        </div>
+      </div>
+      <button class="roll-btn" id="new-run-btn" style="margin-top:16px;">НОВЫЙ ЗАБЕГ</button>
     </div>
   </div>
 
@@ -295,6 +586,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/scene.js?v=3"></script>
+  <script type="module" src="./js/game.js?v=4"></script>
 </body>
 </html>
