@@ -50,7 +50,6 @@ let rubyFacetMat = null;
 
 function getRubyInnerMaterials() {
   if (!rubyCoreMat) {
-    // Светящееся ядро самоцвета (запускает мягкий HDR-bloom из глубины камня)
     rubyCoreMat = new THREE.MeshStandardMaterial({
       color: 0xff1648,
       emissive: 0xff1a4b,
@@ -61,7 +60,6 @@ function getRubyInnerMaterials() {
     });
   }
   if (!rubyFacetMat) {
-    // Внутренний зеркальный павильон, отражающий HDR-свет сквозь грани рубина
     rubyFacetMat = new THREE.MeshStandardMaterial({
       color: 0xff3b68,
       emissive: 0x6b021a,
@@ -77,7 +75,6 @@ function getRubyInnerMaterials() {
   return { rubyCoreMat, rubyFacetMat };
 }
 
-// Преобразование карты высот в настоящую tangent-space Normal Map через оператор Собеля
 function heightCanvasToNormalTexture(heightCanvas, strength = 2.6) {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
@@ -123,7 +120,6 @@ function heightCanvasToNormalTexture(heightCanvas, strength = 2.6) {
   oCtx.putImageData(outImg, 0, 0);
 
   const tex = new THREE.CanvasTexture(outCanvas);
-  // Normal map обязана оставаться в линейном пространстве (без SRGBColorSpace)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = maxAnisotropy;
   return tex;
@@ -164,7 +160,6 @@ function buildProceduralMaps(matKey) {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Волокна и поры дуба
     for (let i = 0; i < 110; i++) {
       const y = (i / 110) * size;
       const dark = i % 2 === 0;
@@ -204,7 +199,6 @@ function buildProceduralMaps(matKey) {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Кованые микроуглубления + тонкие царапины шлифовки
     for (let i = 0; i < 420; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
@@ -217,8 +211,8 @@ function buildProceduralMaps(matKey) {
 
       hctx.fillStyle = dimple ? "rgba(75,75,75,0.32)" : "rgba(175,175,175,0.26)";
       hctx.beginPath();
-      hctx.arc(x, y, r, 0, Math.PI * 2);
-      hctx.fill();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
 
       rctx.fillStyle = dimple ? "rgba(118,118,118,0.34)" : "rgba(42,42,42,0.34)";
       rctx.beginPath();
@@ -247,7 +241,6 @@ function buildProceduralMaps(matKey) {
     }
   } else if (matKey === "obsidian") {
     normalStrength = 3.2;
-    // Само стекло ультра-гладкое (почти зеркало), шероховатые только жилы
     rctx.fillStyle = "#101010";
     rctx.fillRect(0, 0, size, size);
 
@@ -265,7 +258,6 @@ function buildProceduralMaps(matKey) {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Раковистые волны вулканического стекла на карте высот
     for (let i = 0; i < 24; i++) {
       const cx = Math.random() * size;
       const cy = Math.random() * size;
@@ -277,7 +269,6 @@ function buildProceduralMaps(matKey) {
       hctx.stroke();
     }
 
-    // Расплавленные золотые жилы кинцуги
     for (let i = 0; i < 11; i++) {
       const pts = [];
       let x = Math.random() * size;
@@ -310,7 +301,6 @@ function buildProceduralMaps(matKey) {
     emissiveMap.colorSpace = THREE.SRGBColorSpace;
     emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
   } else if (matKey === "ruby") {
-    // Лёгкие кристаллические микровключения для рубина
     normalStrength = 0.7;
     rctx.fillStyle = "#0a0a0a";
     rctx.fillRect(0, 0, size, size);
@@ -423,7 +413,6 @@ function getDecalMaterial(cacheKey, texture) {
   if (decalMatCache.has(cacheKey)) return decalMatCache.get(cacheKey);
   const mat = new THREE.MeshBasicMaterial({
     map: texture,
-    // Держим яркость чуть ниже порога Bloom (1.02), чтобы цифры всегда были бритвенно чёткими
     color: new THREE.Color(0.88, 0.88, 0.88),
     transparent: true,
     depthWrite: false,

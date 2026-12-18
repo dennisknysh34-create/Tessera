@@ -17,6 +17,11 @@ export class AudioEngine {
     }
   }
 
+  setMuted(val) {
+    this.muted = !!val;
+    return this.muted;
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     return this.muted;
@@ -24,12 +29,12 @@ export class AudioEngine {
 
   haptic(type = "light") {
     const now = performance.now();
-    if (now - this.lastHapticTime < 45) return;
+    if (now - this.lastHapticTime < 42) return;
     this.lastHapticTime = now;
     if (!this.tg || !this.tg.HapticFeedback) return;
     try {
-      if (type === "success") {
-        this.tg.HapticFeedback.notificationOccurred("success");
+      if (type === "success" || type === "warning" || type === "error") {
+        this.tg.HapticFeedback.notificationOccurred(type);
       } else {
         this.tg.HapticFeedback.impactOccurred(type);
       }
@@ -87,7 +92,6 @@ export class AudioEngine {
     const pitchJitter = 0.88 + Math.random() * 0.26;
     const freq = (isWall ? p.base * 0.78 : p.base) * pitchJitter;
 
-    // Короткий щелчок удара
     const osc = this.ctx.createOscillator();
     osc.type = material === "wood" ? "triangle" : "sine";
     osc.frequency.setValueAtTime(freq, now);
@@ -103,7 +107,6 @@ export class AudioEngine {
     osc.start(now);
     osc.stop(now + p.decay + 0.01);
 
-    // Приглушённый шум контакта
     const nLen = Math.floor(this.ctx.sampleRate * 0.035);
     const nBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
     const ch = nBuf.getChannelData(0);
@@ -128,25 +131,52 @@ export class AudioEngine {
     noise.start(now);
   }
 
-  playSettle(hasCrit = false) {
-    if (hasCrit) this.haptic("success");
+  _playChord(notes, step = 0.055, vol = 0.075, dur = 0.36, type = "sine") {
     if (this.muted || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const notes = hasCrit ? [523.25, 659.25, 783.99, 1046.5] : [392.0, 523.25];
     notes.forEach((freq, idx) => {
+      const start = now + idx * step;
       const osc = this.ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
 
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now + idx * 0.045);
-      g.gain.linearRampToValueAtTime(hasCrit ? 0.085 : 0.045, now + idx * 0.045 + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0005, now + idx * 0.045 + (hasCrit ? 0.42 : 0.22));
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(vol, start + 0.016);
+      g.gain.exponentialRampToValueAtTime(0.0005, start + dur);
 
       osc.connect(g);
       g.connect(this.ctx.destination);
-      osc.start(now + idx * 0.045);
-      osc.stop(now + idx * 0.045 + 0.45);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
     });
+  }
+
+  playSettle(hasCrit = false, comboCount = 0) {
+    if (hasCrit || comboCount >= 2) this.haptic("success");
+    else this.haptic("light");
+
+    if (hasCrit) {
+      this._playChord([523.25, 659.25, 783.99, 1046.5], 0.045, 0.085, 0.42, "sine");
+    } else if (comboCount > 0) {
+      this._playChord([440, 554.37, 659.25], 0.045, 0.065, 0.3, "sine");
+    } else {
+      this._playChord([349.23, 440], 0.04, 0.045, 0.2, "sine");
+    }
+  }
+
+  playRoundWin() {
+    this.haptic("success");
+    this._playChord([392.0, 493.88, 587.33, 783.99, 987.77], 0.065, 0.09, 0.55, "triangle");
+  }
+
+  playUpgrade() {
+    this.haptic("medium");
+    this._playChord([587.33, 880.0], 0.05, 0.08, 0.34, "triangle");
+  }
+
+  playGameOver() {
+    this.haptic("error");
+    this._playChord([329.63, 293.66, 246.94, 196.0], 0.11, 0.08, 0.48, "sawtooth");
   }
 }
