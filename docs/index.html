@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Лишняя грань</title>
+  <title>Tessera</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,7 +29,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #09080c;
+      background: #0c0a12;
       color: #f0e6d2;
       font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
     }
@@ -40,47 +40,67 @@
       height: 100dvh;
     }
 
-    /* ВЕРХНЯЯ ПАНЕЛЬ РЕСУРСОВ */
-    .top-bar {
+    /* ВЕРХНЯЯ 2D-СЦЕНА БОЯ (~35% ЭКРАНА) */
+    .battle-stage {
+      position: relative;
+      height: 34dvh;
+      min-height: 186px;
+      max-height: 248px;
+      width: 100%;
+      overflow: hidden;
+      background: #120d0a;
+      border-bottom: 1px solid rgba(212, 175, 55, 0.25);
+      flex-shrink: 0;
+    }
+    #stage2d-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ОВЕРЛЕЙ ВЕРХА СЦЕНЫ */
+    .stage-top-hud {
+      position: absolute;
+      top: 6px;
+      left: 8px;
+      right: 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      padding: 7px 11px 5px;
-      background: #0e0c14;
-      border-bottom: 1px solid rgba(212, 175, 55, 0.14);
-      z-index: 12;
+      z-index: 4;
     }
-    .res-group {
+    .hud-group {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
     }
     .res-pill {
       display: flex;
       align-items: center;
-      gap: 5px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(212, 175, 55, 0.3);
-      border-radius: 10px;
-      padding: 4px 10px;
-      font-size: 13px;
+      gap: 4px;
+      background: rgba(10, 8, 14, 0.78);
+      border: 1px solid rgba(224, 180, 78, 0.38);
+      border-radius: 9px;
+      padding: 3px 8px;
+      font-size: 12px;
       font-weight: 700;
       color: #ffe388;
+      backdrop-filter: blur(4px);
     }
     .res-pill.shards {
       display: none;
-      border-color: rgba(192, 132, 252, 0.45);
+      border-color: rgba(192, 132, 252, 0.55);
       color: #e9d5ff;
     }
     .icon-btn {
-      width: 30px;
-      height: 30px;
-      border-radius: 9px;
-      border: 1px solid rgba(212, 175, 55, 0.25);
-      background: rgba(255, 255, 255, 0.05);
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid rgba(212, 175, 55, 0.32);
+      background: rgba(10, 8, 14, 0.78);
       color: #e9dec8;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       display: flex;
       align-items: center;
@@ -89,81 +109,125 @@
     }
     .icon-btn:active { transform: scale(0.92); }
 
-    /* АРЕНА МОНСТРА */
-    .monster-stage {
-      position: relative;
-      padding: 7px 11px 8px;
-      background: linear-gradient(180deg, #13101b, #0c0a12);
-      border-bottom: 1px solid rgba(212, 175, 55, 0.2);
-      z-index: 11;
-    }
-    .floor-row {
+    /* СТРОКА ГЛАВЫ И НАВИГАЦИИ ЭТАЖЕЙ */
+    .stage-sub-hud {
+      position: absolute;
+      top: 38px;
+      left: 8px;
+      right: 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 5px;
+      gap: 6px;
+      z-index: 4;
     }
-    .floor-badge {
-      font-size: 11px;
+    .chapter-label {
+      font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.3px;
       color: #f3cd66;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .floor-nav {
       display: flex;
+      align-items: center;
       gap: 4px;
+      flex-shrink: 0;
+    }
+    .floor-pill {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(10, 8, 14, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #e6dac3;
     }
     .nav-btn {
-      width: 24px;
-      height: 22px;
+      width: 22px;
+      height: 20px;
       border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(10, 8, 14, 0.78);
       color: #e2d8c3;
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
       cursor: pointer;
     }
-    .nav-btn:disabled { opacity: 0.3; cursor: default; }
+    .nav-btn:disabled { opacity: 0.32; cursor: default; }
 
-    .monster-card {
+    /* СТАТУС-БЕЙДЖИ (МАНА / ТАЙМЕР БОССА / К БОССУ) */
+    .stage-mid-badges {
+      position: absolute;
+      top: 62px;
+      left: 8px;
+      right: 8px;
       display: flex;
       align-items: center;
-      gap: 10px;
-      background: rgba(255, 255, 255, 0.035);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 6px 10px;
-      transition: transform 0.08s ease, background 0.12s ease;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 4;
     }
-    .monster-card.hit {
-      animation: monsterHit 0.24s ease;
-    }
-    @keyframes monsterHit {
-      0% { transform: translateX(0); background: rgba(239, 68, 68, 0.28); }
-      25% { transform: translateX(-5px); }
-      55% { transform: translateX(5px); }
-      100% { transform: translateX(0); background: rgba(255, 255, 255, 0.035); }
-    }
-    .monster-avatar {
-      width: 60px;
-      height: 56px;
-      display: flex;
+    .status-pill {
+      display: none;
       align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      animation: breathe 2.4s ease-in-out infinite;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      backdrop-filter: blur(4px);
     }
-    @keyframes breathe {
-      0%, 100% { transform: translateY(0) scale(1); }
-      50% { transform: translateY(-2px) scale(1.03); }
+    .status-pill.mana {
+      background: rgba(14, 116, 144, 0.65);
+      border: 1px solid #38bdf8;
+      color: #e0f2fe;
     }
-    .monster-info {
-      flex: 1;
-      min-width: 0;
+    .status-pill.boss-timer {
+      background: rgba(127, 29, 29, 0.75);
+      border: 1px solid rgba(248, 113, 113, 0.7);
+      color: #fee2e2;
+    }
+    .status-pill.boss-timer.danger {
+      background: rgba(220, 38, 38, 0.88);
+      border-color: #fde047;
+      color: #fff;
+      animation: pulseDanger 0.8s ease-in-out infinite;
+    }
+    @keyframes pulseDanger {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    .boss-challenge-btn {
+      display: none;
+      pointer-events: auto;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid #fbbf24;
+      background: linear-gradient(180deg, #991b1b, #450a0a);
+      color: #fef08a;
+      font-size: 10px;
+      font-weight: 700;
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.65);
+      cursor: pointer;
+    }
+    .boss-challenge-btn:active { transform: scale(0.94); }
+
+    /* ОВЕРЛЕЙ НИЗА 2D-СЦЕНЫ (ИМЯ И ХП МОНСТРА) */
+    .monster-bar-overlay {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 6px;
+      z-index: 4;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 3px;
     }
     .m-head {
       display: flex;
@@ -171,42 +235,57 @@
       justify-content: space-between;
       gap: 6px;
     }
+    .m-name-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
     .m-name {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
-      color: #fff3d6;
+      color: #fff4d6;
+      text-shadow: 0 1px 4px #000;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .m-tag {
-      font-size: 10px;
+      font-size: 9px;
       font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.08);
-      color: #c5baa4;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(10, 8, 14, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #cfc4b0;
       flex-shrink: 0;
     }
     .m-tag.boss {
-      background: rgba(239, 68, 68, 0.24);
-      border: 1px solid rgba(248, 113, 113, 0.55);
-      color: #fecaca;
+      background: rgba(185, 28, 28, 0.85);
+      border-color: #fca5a5;
+      color: #fff;
+    }
+    .m-reward {
+      font-size: 11px;
+      font-weight: 700;
+      color: #fde047;
+      text-shadow: 0 1px 4px #000;
+      flex-shrink: 0;
     }
     .hp-track {
       position: relative;
       width: 100%;
-      height: 15px;
+      height: 14px;
       border-radius: 999px;
-      background: rgba(0, 0, 0, 0.55);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(6, 5, 10, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.2);
       overflow: hidden;
     }
     .hp-fill {
       height: 100%;
       width: 100%;
       background: linear-gradient(90deg, #b91c1c, #ef4444);
-      transition: width 0.22s ease;
+      transition: width 0.2s ease;
     }
     .hp-fill.boss {
       background: linear-gradient(90deg, #9333ea, #ef4444);
@@ -220,50 +299,58 @@
       font-size: 10px;
       font-weight: 700;
       color: #ffffff;
-      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
     }
-    .m-foot {
+
+    /* ПАНЕЛЬ МАСТЕРА ПОДЗЕМЕЛИЙ (DM) */
+    .dm-bar {
       display: flex;
-      justify-content: flex-end;
-      font-size: 11px;
-      font-weight: 600;
-      color: #f6d57a;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      min-height: 44px;
+      background: linear-gradient(180deg, #16121f, #100d17);
+      border-bottom: 1px solid rgba(212, 175, 55, 0.24);
+      cursor: pointer;
+      flex-shrink: 0;
+      z-index: 8;
     }
-
-    #dmg-pop-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      overflow: hidden;
+    .dm-bar.mood-boss { border-bottom-color: rgba(248, 113, 113, 0.55); background: linear-gradient(180deg, #211014, #140a0c); }
+    .dm-bar.mood-hype { border-bottom-color: rgba(250, 204, 21, 0.55); }
+    .dm-bar.mood-awe  { border-bottom-color: rgba(192, 132, 252, 0.58); background: linear-gradient(180deg, #1a1029, #10091c); }
+    .dm-avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      border: 1px solid rgba(224, 180, 78, 0.42);
+      background: rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
     }
-    .dmg-pop {
-      position: absolute;
-      transform: translate(-50%, -50%);
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 16px;
+    .dm-avatar.mood-boss { border-color: #f87171; }
+    .dm-avatar.mood-awe  { border-color: #c084fc; }
+    .dm-avatar.mood-hype { border-color: #fde047; }
+    .dm-content {
+      flex: 1;
+      min-width: 0;
+    }
+    .dm-title {
+      font-size: 9px;
       font-weight: 700;
-      color: #ffffff;
-      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
-      animation: floatUp 0.85s ease-out forwards;
-      white-space: nowrap;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      color: #bfa56a;
     }
-    .dmg-pop.crit {
-      font-size: 19px;
-      color: #ffe37d;
-      text-shadow: 0 0 12px rgba(255, 200, 60, 0.8), 0 2px 6px #000;
-    }
-    .dmg-pop.gold {
-      font-family: "Inter", sans-serif;
-      font-size: 14px;
-      color: #fde047;
-    }
-    @keyframes floatUp {
-      0% { opacity: 0; transform: translate(-50%, 0) scale(0.75); }
-      18% { opacity: 1; transform: translate(-50%, -12px) scale(1.08); }
-      100% { opacity: 0; transform: translate(-50%, -46px) scale(0.95); }
+    .dm-text {
+      font-size: 11px;
+      line-height: 1.25;
+      color: #f0e6d2;
+      margin-top: 1px;
     }
 
-    /* 3D СЦЕНА */
+    /* 3D-ПОДНОС (~46% ЭКРАНА) */
     #stage-area {
       position: relative;
       flex: 1;
@@ -292,8 +379,8 @@
       font-family: "Cinzel", Georgia, serif;
       font-size: 12px;
       font-weight: 700;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
-      animation: popIn 0.2s cubic-bezier(0.2, 1.4, 0.4, 1);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+      animation: popIn 0.18s cubic-bezier(0.2, 1.4, 0.4, 1);
       display: flex;
       align-items: center;
       gap: 3px;
@@ -310,6 +397,7 @@
       color: #f5e6ff;
     }
     .die-badge.rune { border-color: #7dd3fc; color: #e0f2fe; }
+    .die-badge.fumble { border-color: rgba(248, 113, 113, 0.75); color: #fca5a5; }
     .crit-tag { font-family: "Inter", sans-serif; font-size: 8px; color: #ffe37d; }
     .hyper-tag { font-family: "Inter", sans-serif; font-size: 8px; color: #67e8f9; font-weight: 700; }
     .rune-tag { color: #7dd3fc; font-size: 10px; }
@@ -318,35 +406,14 @@
       100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
     }
 
-    #info-toast {
-      position: absolute;
-      top: 10px;
-      left: 50%;
-      transform: translate(-50%, -10px);
-      opacity: 0;
-      pointer-events: none;
-      background: rgba(16, 13, 24, 0.94);
-      border: 1px solid rgba(224, 180, 78, 0.5);
-      border-radius: 12px;
-      padding: 7px 14px;
-      font-size: 12px;
-      font-weight: 600;
-      color: #f7de94;
-      text-align: center;
-      max-width: 90%;
-      transition: opacity 0.2s ease, transform 0.22s ease;
-      z-index: 15;
-    }
-    #info-toast.show { opacity: 1; transform: translate(-50%, 0); }
-
     #swipe-hint {
       position: absolute;
       bottom: 8px;
       left: 50%;
       transform: translateX(-50%);
       font-size: 11px;
-      color: rgba(235, 215, 175, 0.8);
-      background: rgba(12, 10, 16, 0.72);
+      color: rgba(240, 222, 184, 0.85);
+      background: rgba(12, 10, 16, 0.76);
       padding: 4px 12px;
       border-radius: 999px;
       pointer-events: none;
@@ -354,24 +421,25 @@
       white-space: nowrap;
     }
 
-    /* НИЖНЯЯ ПАНЕЛЬ УПРАВЛЕНИЯ */
+    /* НИЖНЯЯ ПАНЕЛЬ (~15% ЭКРАНА) */
     .controls {
-      padding: 7px 11px calc(9px + env(safe-area-inset-bottom, 0px));
-      background: #0c0a10;
-      border-top: 1px solid rgba(212, 175, 55, 0.22);
+      padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+      background: #0c0a12;
+      border-top: 1px solid rgba(212, 175, 55, 0.24);
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
       z-index: 25;
+      flex-shrink: 0;
     }
     .action-row {
       display: flex;
-      gap: 7px;
+      gap: 6px;
     }
     .roll-btn {
       flex: 1;
-      padding: 12px;
-      border-radius: 12px;
+      padding: 11px;
+      border-radius: 11px;
       border: 1px solid #dfb452;
       background: linear-gradient(180deg, #523917, #291a09);
       color: #ffe9a8;
@@ -382,18 +450,18 @@
       cursor: pointer;
     }
     .roll-btn:active:not(:disabled) { transform: scale(0.98); }
-    .roll-btn:disabled { opacity: 0.55; }
+    .roll-btn:disabled { opacity: 0.52; }
 
     .auto-btn {
       display: none;
       align-items: center;
       justify-content: center;
-      padding: 0 12px;
-      border-radius: 12px;
+      padding: 0 11px;
+      border-radius: 11px;
       border: 1px solid rgba(255, 255, 255, 0.18);
       background: rgba(255, 255, 255, 0.05);
       color: #a89c86;
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
       cursor: pointer;
     }
@@ -410,8 +478,8 @@
     .tab-btn {
       position: relative;
       flex: 1;
-      padding: 9px 6px;
-      border-radius: 10px;
+      padding: 8px 6px;
+      border-radius: 9px;
       border: 1px solid rgba(212, 175, 55, 0.24);
       background: rgba(255, 255, 255, 0.04);
       color: #e6d7b8;
@@ -420,25 +488,25 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 4px;
       cursor: pointer;
     }
     .tab-btn.active {
       border-color: #f3cd66;
-      background: rgba(243, 205, 102, 0.15);
+      background: rgba(243, 205, 102, 0.16);
       color: #fff4d1;
     }
-    .tab-btn.ascend-tab {
-      border-color: rgba(192, 132, 252, 0.4);
+    .tab-btn.chronicle-tab {
+      border-color: rgba(192, 132, 252, 0.42);
       color: #e9d5ff;
     }
     .tab-dot {
       display: none;
       position: absolute;
-      top: 5px;
-      right: 6px;
-      width: 8px;
-      height: 8px;
+      top: 4px;
+      right: 5px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: #4ade80;
       box-shadow: 0 0 8px #4ade80;
@@ -450,13 +518,13 @@
       left: 0;
       right: 0;
       bottom: 0;
-      max-height: 62dvh;
-      background: linear-gradient(180deg, #191522, #0e0c14);
+      max-height: 64dvh;
+      background: linear-gradient(180deg, #191523, #0e0c14);
       border-top: 1px solid rgba(224, 180, 78, 0.45);
       border-radius: 18px 18px 0 0;
-      box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.82);
+      box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.84);
       transform: translateY(105%);
-      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
       display: flex;
       flex-direction: column;
       z-index: 30;
@@ -467,19 +535,19 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 14px 9px;
+      padding: 11px 14px 9px;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
     .drawer-title {
       font-family: "Cinzel", Georgia, serif;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 700;
       color: #f5d47a;
     }
     .drawer-close {
       padding: 4px 10px;
       border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       background: rgba(255, 255, 255, 0.06);
       color: #e2d8c3;
       font-size: 12px;
@@ -494,12 +562,21 @@
       gap: 8px;
     }
 
+    .path-head {
+      margin-top: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      padding-left: 2px;
+    }
+
     .upg-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 11px;
+      padding: 9px 10px;
       border-radius: 12px;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(255, 255, 255, 0.09);
@@ -509,17 +586,17 @@
       background: rgba(16, 185, 129, 0.08);
     }
     .upg-info { flex: 1; min-width: 0; }
-    .upg-title { font-size: 13px; font-weight: 700; color: #fff3d6; }
+    .upg-title { font-size: 12.5px; font-weight: 700; color: #fff3d6; }
     .lvl-tag { font-size: 10px; color: #9c8f78; font-weight: 600; margin-left: 4px; }
-    .upg-desc { font-size: 11px; color: #b4a996; margin-top: 2px; line-height: 1.25; }
+    .upg-desc { font-size: 11px; color: #b8ad9a; margin-top: 2px; line-height: 1.25; }
 
     .buy-btn {
-      padding: 8px 11px;
+      padding: 8px 10px;
       border-radius: 9px;
       border: 1px solid #dfb452;
       background: linear-gradient(180deg, #4b3515, #281a08);
       color: #ffe8a3;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       white-space: nowrap;
       cursor: pointer;
@@ -530,7 +607,7 @@
       background: linear-gradient(180deg, #4c1d95, #2e1065);
       color: #f3e8ff;
     }
-    .buy-btn:disabled { opacity: 0.35; cursor: default; }
+    .buy-btn:disabled { opacity: 0.34; cursor: default; }
 
     .die-card {
       padding: 9px 10px;
@@ -583,11 +660,11 @@
     .ascend-box {
       padding: 12px;
       border-radius: 12px;
-      background: linear-gradient(135deg, rgba(88, 28, 135, 0.25), rgba(30, 27, 75, 0.35));
+      background: linear-gradient(135deg, rgba(88, 28, 135, 0.28), rgba(30, 27, 75, 0.38));
       border: 1px solid rgba(192, 132, 252, 0.45);
       text-align: center;
     }
-    .ascend-info { font-size: 12px; color: #e2d8f3; line-height: 1.35; }
+    .ascend-info { font-size: 12px; color: #e2d8f3; line-height: 1.38; }
     .ascend-btn {
       margin-top: 10px;
       width: 100%;
@@ -601,9 +678,9 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .ascend-btn:disabled { opacity: 0.38; cursor: default; }
+    .ascend-btn:disabled { opacity: 0.36; cursor: default; }
 
-    /* МОДАЛКА СПРАВКИ */
+    /* СПРАВКА */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -621,7 +698,7 @@
     .modal-backdrop.open { opacity: 1; pointer-events: auto; }
     .modal-box {
       width: 100%;
-      max-width: 340px;
+      max-width: 344px;
       background: #171320;
       border: 1px solid rgba(224, 180, 78, 0.42);
       border-radius: 16px;
@@ -647,49 +724,74 @@
 </head>
 <body>
   <div class="app">
-    <div class="top-bar">
-      <div class="res-group">
-        <div class="res-pill">🪙 <span id="gold-val">0</span></div>
-        <div class="res-pill shards" id="shards-pill">✦ <span id="shards-val">0</span></div>
-      </div>
-      <div class="res-group">
-        <button class="icon-btn" id="help-btn" title="Как играть">?</button>
-        <button class="icon-btn" id="mute-btn" title="Звук">🔊</button>
-      </div>
-    </div>
+    <!-- 2D АРЕНА БОЯ -->
+    <div class="battle-stage">
+      <canvas id="stage2d-canvas"></canvas>
 
-    <div class="monster-stage">
-      <div class="floor-row">
-        <div class="floor-badge" id="floor-badge">Этаж 1 • Подвал Таверны</div>
+      <div class="stage-top-hud">
+        <div class="hud-group">
+          <div class="res-pill">🪙 <span id="gold-val">0</span></div>
+          <div class="res-pill shards" id="shards-pill">✦ <span id="shards-val">0</span></div>
+        </div>
+        <div class="hud-group">
+          <button class="icon-btn" id="help-btn" title="Как играть">?</button>
+          <button class="icon-btn" id="mute-btn" title="Звук">🔊</button>
+        </div>
+      </div>
+
+      <div class="stage-sub-hud">
+        <div class="chapter-label" id="chapter-label">Глава I • Погреб «Сломанной Кости»</div>
         <div class="floor-nav">
           <button class="nav-btn" id="floor-prev-btn">◀</button>
+          <span class="floor-pill" id="floor-label">Эт. 1</span>
           <button class="nav-btn" id="floor-next-btn">▶</button>
         </div>
       </div>
-      <div class="monster-card" id="monster-card">
-        <div class="monster-avatar" id="monster-avatar"></div>
-        <div class="monster-info">
-          <div class="m-head">
-            <div class="m-name" id="monster-name">Подвальная крыса</div>
-            <div class="m-tag" id="monster-tag">0/3</div>
+
+      <div class="stage-mid-badges">
+        <div class="status-pill mana" id="mana-pill">⚡ 0/5</div>
+        <div class="status-pill boss-timer" id="boss-timer-pill">⏳ 6/6</div>
+        <button class="boss-challenge-btn" id="boss-challenge-btn">⚔ К БОССУ!</button>
+      </div>
+
+      <div class="monster-bar-overlay">
+        <div class="m-head">
+          <div class="m-name-wrap">
+            <div class="m-name" id="monster-name">Погребная крыса</div>
+            <div class="m-tag" id="monster-progress-tag">0/3</div>
           </div>
-          <div class="hp-track">
-            <div class="hp-fill" id="monster-hp-fill"></div>
-            <div class="hp-text" id="monster-hp-text">10 / 10</div>
-          </div>
-          <div class="m-foot" id="monster-reward">+6 🪙</div>
+          <div class="m-reward" id="monster-reward">+8 🪙</div>
+        </div>
+        <div class="hp-track">
+          <div class="hp-fill" id="monster-hp-fill"></div>
+          <div class="hp-text" id="monster-hp-text">12 / 12</div>
         </div>
       </div>
-      <div id="dmg-pop-layer"></div>
     </div>
 
+    <!-- ПОЛОСА МАСТЕРА ПОДЗЕМЕЛИЙ -->
+    <div class="dm-bar mood-narrative" id="dm-bar">
+      <div class="dm-avatar mood-narrative" id="dm-avatar">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path d="M12 3C7.5 3 4.5 7 4 14l2.5 5h11L20 14C19.5 7 16.5 3 12 3z" fill="#251d36" stroke="#e5c158" stroke-width="1.5"/>
+          <circle cx="9.2" cy="11.5" r="1.4" fill="#ffe37d"/>
+          <circle cx="14.8" cy="11.5" r="1.4" fill="#ffe37d"/>
+        </svg>
+      </div>
+      <div class="dm-content">
+        <div class="dm-title">Мастер Подземелий</div>
+        <div class="dm-text" id="dm-text">...</div>
+      </div>
+    </div>
+
+    <!-- 3D ПОЛЕ БРОСКОВ -->
     <div id="stage-area">
       <div id="canvas-wrap"></div>
       <div id="labels-layer"></div>
-      <div id="info-toast"></div>
-      <div id="swipe-hint">Свайпни по столу, чтобы ударить монстра</div>
+      <div id="swipe-hint">Свайпни по столу • Центр круга усиливает урон</div>
     </div>
 
+    <!-- НИЖНЕЕ УПРАВЛЕНИЕ -->
     <div class="controls">
       <div class="action-row">
         <button class="roll-btn" id="roll-btn">БРОСИТЬ</button>
@@ -697,13 +799,13 @@
       </div>
       <div class="tabs-row">
         <button class="tab-btn" id="tab-forge">⚒ Кузница<span class="tab-dot" id="dot-forge"></span></button>
-        <button class="tab-btn" id="tab-altar" style="display:none;">✦ Алтарь<span class="tab-dot" id="dot-altar"></span></button>
-        <button class="tab-btn ascend-tab" id="tab-ascend" style="display:none;">◈ Разлом<span class="tab-dot" id="dot-ascend"></span></button>
+        <button class="tab-btn" id="tab-talents" style="display:none;">✦ Таланты<span class="tab-dot" id="dot-talents"></span></button>
+        <button class="tab-btn chronicle-tab" id="tab-chronicle" style="display:none;">◈ Хроника<span class="tab-dot" id="dot-chronicle"></span></button>
       </div>
     </div>
   </div>
 
-  <!-- ВЫДВИЖНАЯ ПАНЕЛЬ ПРОКАЧКИ -->
+  <!-- ВЫДВИЖНАЯ ПАНЕЛЬ -->
   <div class="drawer" id="drawer">
     <div class="drawer-head">
       <div class="drawer-title" id="drawer-title">КУЗНИЦА</div>
@@ -715,12 +817,12 @@
   <!-- СПРАВКА -->
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
-      <div class="modal-title">КАК ИГРАТЬ</div>
+      <div class="modal-title">TESSERA — ПАМЯТКА</div>
       <div class="help-list">
-        <div>🎲 <b>Бросай кости</b> свайпом по столу или кнопкой — каждый бросок бьёт монстра сверху.</div>
-        <div>✦ <b>Центр круга</b> усиливает урон любой кости, остановившейся внутри.</div>
-        <div>⚒ <b>Кузница</b> — покупай новые кости, увеличивай число граней и перековывай материал ради огромного урона.</div>
-        <div>🪙 <b>Без проигрыша:</b> золото не сгорает, а в Алтаре скоро откроется автобросок.</div>
+        <div>🎲 <b>Бросай кости</b> свайпом или кнопкой — каждый бросок наносит урон врагу в сцене сверху.</div>
+        <div>✦ <b>Круг Силы</b> в центре подноса умножает урон любой кости, остановившейся внутри.</div>
+        <div>⚔ <b>Боссы глав</b> проверяют твой билд за ограниченное число бросков. Не успел — безопасно отступаешь с <b>всем золотом</b>, подкачиваешься и жмёшь «К Боссу!».</div>
+        <div>⚒ <b>Кузница и Таланты:</b> выбирай свой стиль — тяжёлые столкновения Титана, криты и золото Плута или молнии Архимага.</div>
       </div>
       <button class="roll-btn" id="help-close" style="margin-top:14px;width:100%;padding:10px;font-size:13px;">ПОНЯТНО</button>
     </div>
@@ -735,6 +837,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=6"></script>
+  <script type="module" src="./js/game.js?v=7"></script>
 </body>
 </html>
