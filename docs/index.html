@@ -40,155 +40,228 @@
       height: 100dvh;
     }
 
-    /* ВЕРХНИЙ HUD */
-    .hud-top {
-      padding: 8px 12px 6px;
-      background: linear-gradient(180deg, rgba(12, 10, 16, 0.98), rgba(12, 10, 16, 0.74));
-      border-bottom: 1px solid rgba(212, 175, 55, 0.16);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      z-index: 10;
-    }
-    .hud-row {
+    /* ВЕРХНЯЯ ПАНЕЛЬ РЕСУРСОВ */
+    .top-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
+      padding: 7px 11px 5px;
+      background: #0e0c14;
+      border-bottom: 1px solid rgba(212, 175, 55, 0.14);
+      z-index: 12;
     }
-    .hud-left, .hud-right {
+    .res-group {
       display: flex;
       align-items: center;
       gap: 6px;
-      min-width: 0;
     }
-    .pill {
+    .res-pill {
       display: flex;
-      align-items: baseline;
-      gap: 5px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(212, 175, 55, 0.28);
-      border-radius: 10px;
-      padding: 4px 9px;
-      white-space: nowrap;
-    }
-    .pill-lbl {
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: #9e917a;
-      font-weight: 700;
-    }
-    .pill-val {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 14px;
-      font-weight: 700;
-      color: #f3d27a;
-    }
-    .boss-pill {
-      display: none;
       align-items: center;
-      padding: 4px 8px;
-      border-radius: 9px;
-      background: rgba(239, 68, 68, 0.16);
-      border: 1px solid rgba(248, 113, 113, 0.5);
-      color: #fecaca;
-      font-size: 10px;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(212, 175, 55, 0.3);
+      border-radius: 10px;
+      padding: 4px 10px;
+      font-size: 13px;
       font-weight: 700;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      color: #ffe388;
+    }
+    .res-pill.shards {
+      display: none;
+      border-color: rgba(192, 132, 252, 0.45);
+      color: #e9d5ff;
     }
     .icon-btn {
-      width: 31px;
-      height: 31px;
+      width: 30px;
+      height: 30px;
       border-radius: 9px;
       border: 1px solid rgba(212, 175, 55, 0.25);
       background: rgba(255, 255, 255, 0.05);
       color: #e9dec8;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      flex-shrink: 0;
-    }
-    .icon-btn.armed {
-      border-color: #f87171;
-      color: #fca5a5;
-      background: rgba(248, 113, 113, 0.16);
     }
     .icon-btn:active { transform: scale(0.92); }
 
-    .target-wrap {
+    /* АРЕНА МОНСТРА */
+    .monster-stage {
+      position: relative;
+      padding: 7px 11px 8px;
+      background: linear-gradient(180deg, #13101b, #0c0a12);
+      border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+      z-index: 11;
+    }
+    .floor-row {
       display: flex;
-      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 5px;
+    }
+    .floor-badge {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      color: #f3cd66;
+    }
+    .floor-nav {
+      display: flex;
       gap: 4px;
     }
-    .target-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      font-size: 11px;
-    }
-    .target-score {
-      font-weight: 700;
-      color: #f7e4b2;
-    }
-    .target-score span {
-      color: #9e917a;
-      font-weight: 500;
-    }
-    .run-total {
-      font-size: 11px;
-      color: #9e917a;
-    }
-    .run-total b {
-      color: #e5c675;
-    }
-    .progress-track {
-      width: 100%;
-      height: 8px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(212, 175, 55, 0.22);
-      overflow: hidden;
-    }
-    .progress-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, #b67d22, #f3cd66);
-      box-shadow: 0 0 12px rgba(243, 205, 102, 0.55);
-      transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    .progress-fill.cleared {
-      background: linear-gradient(90deg, #10b981, #6ee7b7);
-      box-shadow: 0 0 14px rgba(110, 231, 183, 0.7);
-    }
-
-    /* ПОЛОСКА РЕЛИКВИЙ */
-    .relic-strip {
-      display: none;
-      align-items: center;
-      gap: 6px;
-      padding-top: 2px;
-      overflow-x: auto;
-    }
-    .relic-chip {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
+    .nav-btn {
+      width: 24px;
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.05);
+      color: #e2d8c3;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .nav-btn:disabled { opacity: 0.3; cursor: default; }
+
+    .monster-card {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 6px 10px;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    .monster-card.hit {
+      animation: monsterHit 0.24s ease;
+    }
+    @keyframes monsterHit {
+      0% { transform: translateX(0); background: rgba(239, 68, 68, 0.28); }
+      25% { transform: translateX(-5px); }
+      55% { transform: translateX(5px); }
+      100% { transform: translateX(0); background: rgba(255, 255, 255, 0.035); }
+    }
+    .monster-avatar {
+      width: 60px;
+      height: 56px;
       display: flex;
       align-items: center;
       justify-content: center;
-      cursor: pointer;
+      flex-shrink: 0;
+      animation: breathe 2.4s ease-in-out infinite;
+    }
+    @keyframes breathe {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-2px) scale(1.03); }
+    }
+    .monster-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .m-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .m-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff3d6;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .m-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #c5baa4;
       flex-shrink: 0;
     }
-    .relic-chip:active { transform: scale(0.9); }
+    .m-tag.boss {
+      background: rgba(239, 68, 68, 0.24);
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fecaca;
+    }
+    .hp-track {
+      position: relative;
+      width: 100%;
+      height: 15px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+    .hp-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #b91c1c, #ef4444);
+      transition: width 0.22s ease;
+    }
+    .hp-fill.boss {
+      background: linear-gradient(90deg, #9333ea, #ef4444);
+    }
+    .hp-text {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: #ffffff;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    }
+    .m-foot {
+      display: flex;
+      justify-content: flex-end;
+      font-size: 11px;
+      font-weight: 600;
+      color: #f6d57a;
+    }
+
+    #dmg-pop-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .dmg-pop {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+      animation: floatUp 0.85s ease-out forwards;
+      white-space: nowrap;
+    }
+    .dmg-pop.crit {
+      font-size: 19px;
+      color: #ffe37d;
+      text-shadow: 0 0 12px rgba(255, 200, 60, 0.8), 0 2px 6px #000;
+    }
+    .dmg-pop.gold {
+      font-family: "Inter", sans-serif;
+      font-size: 14px;
+      color: #fde047;
+    }
+    @keyframes floatUp {
+      0% { opacity: 0; transform: translate(-50%, 0) scale(0.75); }
+      18% { opacity: 1; transform: translate(-50%, -12px) scale(1.08); }
+      100% { opacity: 0; transform: translate(-50%, -46px) scale(0.95); }
+    }
 
     /* 3D СЦЕНА */
     #stage-area {
@@ -211,164 +284,68 @@
     .die-badge {
       position: absolute;
       transform: translate(-50%, -50%);
-      padding: 2px 8px;
+      padding: 2px 7px;
       border-radius: 999px;
       background: rgba(14, 12, 18, 0.88);
       border: 1px solid rgba(226, 188, 92, 0.55);
       color: #f7e4b2;
       font-family: "Cinzel", Georgia, serif;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
-      animation: popIn 0.22s cubic-bezier(0.2, 1.4, 0.4, 1);
+      animation: popIn 0.2s cubic-bezier(0.2, 1.4, 0.4, 1);
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 3px;
       white-space: nowrap;
     }
     .die-badge.crit {
       border-color: #ffe37d;
       background: linear-gradient(180deg, rgba(102, 66, 12, 0.96), rgba(40, 22, 6, 0.96));
       color: #fff6c9;
-      box-shadow: 0 0 18px rgba(255, 206, 84, 0.75);
     }
     .die-badge.hyper {
       border-color: #d8b4fe;
       background: linear-gradient(180deg, rgba(64, 24, 108, 0.96), rgba(22, 10, 44, 0.96));
       color: #f5e6ff;
-      box-shadow: 0 0 18px rgba(192, 132, 252, 0.72);
     }
-    .die-badge.rune {
-      border-color: #7dd3fc;
-      color: #e0f2fe;
-      box-shadow: 0 0 14px rgba(125, 211, 252, 0.55);
-    }
-    .die-badge.fumble {
-      border-color: rgba(235, 90, 90, 0.7);
-      color: #ff9c9c;
-    }
-    .crit-tag {
-      font-family: "Inter", sans-serif;
-      font-size: 9px;
-      letter-spacing: 0.4px;
-      color: #ffe37d;
-    }
-    .hyper-tag {
-      font-family: "Inter", sans-serif;
-      font-size: 9px;
-      color: #67e8f9;
-      font-weight: 700;
-    }
-    .rune-tag { color: #7dd3fc; font-size: 11px; }
-    .heat-tag { font-size: 10px; }
+    .die-badge.rune { border-color: #7dd3fc; color: #e0f2fe; }
+    .crit-tag { font-family: "Inter", sans-serif; font-size: 8px; color: #ffe37d; }
+    .hyper-tag { font-family: "Inter", sans-serif; font-size: 8px; color: #67e8f9; font-weight: 700; }
+    .rune-tag { color: #7dd3fc; font-size: 10px; }
     @keyframes popIn {
       0% { opacity: 0; transform: translate(-50%, -20%) scale(0.6); }
       100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
     }
 
-    /* ВСПЛЫВАЮЩИЙ РАЗБОР БРОСКА */
-    #roll-banner {
+    #info-toast {
       position: absolute;
       top: 10px;
       left: 50%;
-      transform: translate(-50%, -10px) scale(0.94);
+      transform: translate(-50%, -10px);
       opacity: 0;
       pointer-events: none;
-      background: rgba(14, 11, 20, 0.92);
-      border: 1px solid rgba(235, 192, 92, 0.52);
-      border-radius: 14px;
-      padding: 7px 14px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.68);
-      transition: opacity 0.22s ease, transform 0.25s cubic-bezier(0.2, 1.3, 0.4, 1);
-      text-align: center;
-      max-width: 93%;
-      z-index: 8;
-    }
-    #roll-banner.show {
-      opacity: 1;
-      transform: translate(-50%, 0) scale(1);
-    }
-    .banner-math {
-      display: flex;
-      align-items: baseline;
-      justify-content: center;
-      gap: 6px;
-      font-family: "Cinzel", Georgia, serif;
-      font-weight: 700;
-    }
-    .b-base { font-size: 16px; color: #e2d8c3; }
-    .b-x, .b-eq { font-size: 13px; color: #9c8f78; }
-    .b-mult { font-size: 16px; color: #7dd3fc; }
-    .b-total { font-size: 20px; color: #ffe37d; text-shadow: 0 0 12px rgba(255, 214, 96, 0.5); }
-    .banner-tags {
-      margin-top: 4px;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 4px;
-    }
-    .combo-pill {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 6px;
-      letter-spacing: 0.25px;
-    }
-    .tag-crit { background: rgba(255, 208, 84, 0.2); color: #ffe37d; border: 1px solid rgba(255, 208, 84, 0.45); }
-    .tag-rune { background: rgba(125, 211, 252, 0.16); color: #bae6fd; border: 1px solid rgba(125, 211, 252, 0.4); }
-    .tag-combo { background: rgba(196, 181, 253, 0.18); color: #ddd6fe; border: 1px solid rgba(196, 181, 253, 0.42); }
-    .tag-mat { background: rgba(251, 146, 60, 0.18); color: #fed7aa; border: 1px solid rgba(251, 146, 60, 0.4); }
-    .tag-relic { background: rgba(74, 222, 128, 0.16); color: #bbf7d0; border: 1px solid rgba(74, 222, 128, 0.4); }
-    .tag-hyper { background: rgba(216, 180, 254, 0.22); color: #f3e8ff; border: 1px solid rgba(216, 180, 254, 0.55); }
-    .banner-extra {
-      margin-top: 4px;
-      font-size: 11px;
-      font-weight: 600;
-      color: #6ee7b7;
-    }
-
-    /* ТОСТ ПОДСКАЗОК И СМЕНЫ АКТА */
-    #info-toast {
-      position: absolute;
-      bottom: 12px;
-      left: 50%;
-      transform: translate(-50%, 10px);
-      opacity: 0;
-      pointer-events: none;
-      width: 90%;
-      max-width: 340px;
       background: rgba(16, 13, 24, 0.94);
-      border: 1px solid rgba(224, 180, 78, 0.48);
+      border: 1px solid rgba(224, 180, 78, 0.5);
       border-radius: 12px;
-      padding: 8px 12px;
-      text-align: center;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
-      transition: opacity 0.22s ease, transform 0.24s ease;
-      z-index: 12;
-    }
-    #info-toast.show {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-    .toast-t {
+      padding: 7px 14px;
       font-size: 12px;
-      font-weight: 700;
+      font-weight: 600;
       color: #f7de94;
+      text-align: center;
+      max-width: 90%;
+      transition: opacity 0.2s ease, transform 0.22s ease;
+      z-index: 15;
     }
-    .toast-s {
-      margin-top: 2px;
-      font-size: 11px;
-      color: #cfc4b0;
-      line-height: 1.3;
-    }
+    #info-toast.show { opacity: 1; transform: translate(-50%, 0); }
 
     #swipe-hint {
       position: absolute;
-      bottom: 10px;
+      bottom: 8px;
       left: 50%;
       transform: translateX(-50%);
       font-size: 11px;
-      color: rgba(235, 215, 175, 0.78);
+      color: rgba(235, 215, 175, 0.8);
       background: rgba(12, 10, 16, 0.72);
       padding: 4px 12px;
       border-radius: 999px;
@@ -377,407 +354,375 @@
       white-space: nowrap;
     }
 
-    /* НИЖНЯЯ ПАНЕЛЬ */
+    /* НИЖНЯЯ ПАНЕЛЬ УПРАВЛЕНИЯ */
     .controls {
-      padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
-      background: linear-gradient(180deg, rgba(16, 13, 20, 0.96), #09080c);
+      padding: 7px 11px calc(9px + env(safe-area-inset-bottom, 0px));
+      background: #0c0a10;
       border-top: 1px solid rgba(212, 175, 55, 0.22);
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      z-index: 10;
+      gap: 7px;
+      z-index: 25;
     }
-    .pouch-bar {
+    .action-row {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .pouch-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-      flex: 1;
-    }
-    .pouch-chip {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 7px;
-      border-radius: 7px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-size: 11px;
-      font-weight: 600;
-      color: #e9dec8;
-      cursor: pointer;
-    }
-    .pouch-chip.hyper-chip {
-      border-color: rgba(192, 132, 252, 0.6);
-      background: rgba(192, 132, 252, 0.15);
-      color: #f3e8ff;
-    }
-    .pouch-chip:active { transform: scale(0.93); }
-    .pouch-chip .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.35);
-    }
-    .rolls-pips {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding-left: 4px;
-    }
-    .pip {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      transition: all 0.25s ease;
-    }
-    .pip.lit {
-      background: #ffbe4f;
-      border-color: #fff0b8;
-      box-shadow: 0 0 8px rgba(255, 176, 56, 0.85);
+      gap: 7px;
     }
     .roll-btn {
-      width: 100%;
-      padding: 13px;
+      flex: 1;
+      padding: 12px;
       border-radius: 12px;
       border: 1px solid #dfb452;
       background: linear-gradient(180deg, #523917, #291a09);
       color: #ffe9a8;
       font-family: "Cinzel", Georgia, serif;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 700;
-      letter-spacing: 1.4px;
-      box-shadow: 0 4px 18px rgba(214, 160, 56, 0.24);
+      letter-spacing: 1.2px;
       cursor: pointer;
-      transition: opacity 0.2s ease, transform 0.1s ease;
     }
     .roll-btn:active:not(:disabled) { transform: scale(0.98); }
-    .roll-btn:disabled { opacity: 0.48; cursor: default; }
+    .roll-btn:disabled { opacity: 0.55; }
 
-    .sec-btn {
-      width: 100%;
-      margin-top: 10px;
-      padding: 10px;
-      border-radius: 10px;
-      border: 1px solid rgba(212, 175, 55, 0.3);
-      background: rgba(255, 255, 255, 0.05);
-      color: #e6d7b8;
-      font-size: 12px;
-      font-weight: 600;
-      display: inline-flex;
+    .auto-btn {
+      display: none;
       align-items: center;
       justify-content: center;
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.05);
+      color: #a89c86;
+      font-size: 11px;
+      font-weight: 700;
       cursor: pointer;
     }
-    .sec-btn:disabled { opacity: 0.4; cursor: default; }
-    .sec-btn:active:not(:disabled) { transform: scale(0.98); }
+    .auto-btn.on {
+      border-color: #34d399;
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
 
-    /* МОДАЛЬНЫЕ ОКНА */
+    .tabs-row {
+      display: flex;
+      gap: 6px;
+    }
+    .tab-btn {
+      position: relative;
+      flex: 1;
+      padding: 9px 6px;
+      border-radius: 10px;
+      border: 1px solid rgba(212, 175, 55, 0.24);
+      background: rgba(255, 255, 255, 0.04);
+      color: #e6d7b8;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      border-color: #f3cd66;
+      background: rgba(243, 205, 102, 0.15);
+      color: #fff4d1;
+    }
+    .tab-btn.ascend-tab {
+      border-color: rgba(192, 132, 252, 0.4);
+      color: #e9d5ff;
+    }
+    .tab-dot {
+      display: none;
+      position: absolute;
+      top: 5px;
+      right: 6px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
+    }
+
+    /* ВЫДВИЖНАЯ ПАНЕЛЬ ПРОКАЧКИ */
+    .drawer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-height: 62dvh;
+      background: linear-gradient(180deg, #191522, #0e0c14);
+      border-top: 1px solid rgba(224, 180, 78, 0.45);
+      border-radius: 18px 18px 0 0;
+      box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.82);
+      transform: translateY(105%);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      z-index: 30;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .drawer.open { transform: translateY(0); }
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px 9px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .drawer-title {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 15px;
+      font-weight: 700;
+      color: #f5d47a;
+    }
+    .drawer-close {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2d8c3;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .drawer-body {
+      overflow-y: auto;
+      padding: 10px 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .upg-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 11px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    .upg-row.highlight {
+      border-color: rgba(110, 231, 183, 0.45);
+      background: rgba(16, 185, 129, 0.08);
+    }
+    .upg-info { flex: 1; min-width: 0; }
+    .upg-title { font-size: 13px; font-weight: 700; color: #fff3d6; }
+    .lvl-tag { font-size: 10px; color: #9c8f78; font-weight: 600; margin-left: 4px; }
+    .upg-desc { font-size: 11px; color: #b4a996; margin-top: 2px; line-height: 1.25; }
+
+    .buy-btn {
+      padding: 8px 11px;
+      border-radius: 9px;
+      border: 1px solid #dfb452;
+      background: linear-gradient(180deg, #4b3515, #281a08);
+      color: #ffe8a3;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .buy-btn.shard-btn {
+      border-color: #c084fc;
+      background: linear-gradient(180deg, #4c1d95, #2e1065);
+      color: #f3e8ff;
+    }
+    .buy-btn:disabled { opacity: 0.35; cursor: default; }
+
+    .die-card {
+      padding: 9px 10px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .die-card-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: #fff3d6;
+    }
+    .die-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      flex-shrink: 0;
+    }
+    .die-sub {
+      margin-left: auto;
+      font-size: 10px;
+      color: #a89c86;
+    }
+    .die-card-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .mini-buy {
+      padding: 7px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(212, 175, 55, 0.35);
+      background: rgba(212, 175, 55, 0.1);
+      color: #f7e4b2;
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .mini-buy:disabled { opacity: 0.32; cursor: default; }
+
+    .ascend-box {
+      padding: 12px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, rgba(88, 28, 135, 0.25), rgba(30, 27, 75, 0.35));
+      border: 1px solid rgba(192, 132, 252, 0.45);
+      text-align: center;
+    }
+    .ascend-info { font-size: 12px; color: #e2d8f3; line-height: 1.35; }
+    .ascend-btn {
+      margin-top: 10px;
+      width: 100%;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid #c084fc;
+      background: linear-gradient(180deg, #6b21a8, #3b0764);
+      color: #faf5ff;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .ascend-btn:disabled { opacity: 0.38; cursor: default; }
+
+    /* МОДАЛКА СПРАВКИ */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       background: rgba(6, 5, 10, 0.84);
-      backdrop-filter: blur(6px);
+      backdrop-filter: blur(5px);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 14px;
+      padding: 16px;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.24s ease;
-      z-index: 40;
+      transition: opacity 0.2s ease;
+      z-index: 50;
     }
-    .modal-backdrop.open {
-      opacity: 1;
-      pointer-events: auto;
-    }
+    .modal-backdrop.open { opacity: 1; pointer-events: auto; }
     .modal-box {
       width: 100%;
-      max-width: 360px;
-      max-height: 88dvh;
-      overflow-y: auto;
-      background: linear-gradient(180deg, #1b1624, #100d15);
+      max-width: 340px;
+      background: #171320;
       border: 1px solid rgba(224, 180, 78, 0.42);
-      border-radius: 18px;
-      padding: 16px 14px 15px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8);
+      border-radius: 16px;
+      padding: 16px 14px;
     }
     .modal-title {
       font-family: "Cinzel", Georgia, serif;
-      font-size: 19px;
-      font-weight: 700;
+      font-size: 17px;
       color: #f5d47a;
       text-align: center;
-      letter-spacing: 0.8px;
+      margin-bottom: 10px;
     }
-    .modal-sub {
-      margin-top: 4px;
-      font-size: 12px;
-      color: #a89c86;
-      text-align: center;
-    }
-    .forge-cards {
-      margin-top: 13px;
+    .help-list {
       display: flex;
       flex-direction: column;
-      gap: 9px;
-    }
-    .forge-card {
-      width: 100%;
-      text-align: left;
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      padding: 10px 11px;
-      border-radius: 13px;
-      border: 1px solid rgba(212, 175, 55, 0.28);
-      background: rgba(255, 255, 255, 0.04);
-      color: #f2e8d4;
-      cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
-    }
-    .forge-card.ascend-card {
-      border-color: rgba(192, 132, 252, 0.65);
-      background: linear-gradient(135deg, rgba(88, 28, 135, 0.28), rgba(14, 116, 144, 0.22));
-      box-shadow: 0 0 18px rgba(168, 85, 247, 0.25);
-    }
-    .forge-card:active {
-      transform: scale(0.97);
-      border-color: #f3d27a;
-      background: rgba(243, 210, 122, 0.12);
-    }
-    .fc-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 11px;
-      border: 1px solid;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .fc-badge { font-size: 9px; font-weight: 700; letter-spacing: 0.8px; }
-    .fc-title { font-size: 14px; font-weight: 700; margin-top: 1px; color: #fff4d6; }
-    .fc-desc { font-size: 11px; color: #b8ad9a; margin-top: 2px; line-height: 1.3; }
-
-    .go-stats, .cx-stats {
-      margin-top: 13px;
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
       gap: 8px;
+      font-size: 12px;
+      color: #d6cbb8;
+      line-height: 1.35;
     }
-    .go-stat {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 11px;
-      padding: 9px 6px;
-      text-align: center;
-    }
-    .go-stat-lbl { font-size: 10px; color: #9e917a; text-transform: uppercase; }
-    .go-stat-val {
-      margin-top: 4px;
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 16px;
-      font-weight: 700;
-      color: #f5d47a;
-    }
-    .record-pill {
-      display: none;
-      margin: 10px auto 0;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background: rgba(255, 214, 96, 0.18);
-      border: 1px solid #f5d47a;
-      color: #ffe9a8;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.6px;
-    }
-
-    /* КОДЕКС */
-    .cx-sec {
-      margin-top: 13px;
-      margin-bottom: 6px;
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      color: #b8aa8f;
-    }
-    .cx-grid-4 {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-    }
-    .cx-grid-5 {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 5px;
-    }
-    .cx-tile {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      border-radius: 9px;
-      padding: 6px 3px;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      opacity: 0.55;
-    }
-    .cx-tile.known {
-      opacity: 1;
-      border-color: rgba(224, 180, 78, 0.35);
-      background: rgba(224, 180, 78, 0.06);
-    }
-    .cx-tile b { font-size: 11px; color: #f6e6be; }
-    .cx-tile span { font-size: 8px; color: #9c8f78; line-height: 1.1; }
-    .cx-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.3);
-    }
-    .cx-grid-rel {
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 6px;
-    }
-    .cx-rel {
-      height: 36px;
-      border-radius: 9px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0.45;
-    }
-    .cx-rel.known {
-      opacity: 1;
-      border-color: rgba(224, 180, 78, 0.35);
-      background: rgba(255, 255, 255, 0.06);
-    }
-    .cx-q { font-size: 13px; font-weight: 700; color: #6e6558; }
+    .help-list b { color: #ffe388; }
   </style>
 </head>
 <body>
   <div class="app">
-    <div class="hud-top">
-      <div class="hud-row">
-        <div class="hud-left">
-          <div class="pill">
-            <span class="pill-lbl" id="realm-badge">Акт I</span>
-            <span class="pill-val" id="round-num">1</span>
+    <div class="top-bar">
+      <div class="res-group">
+        <div class="res-pill">🪙 <span id="gold-val">0</span></div>
+        <div class="res-pill shards" id="shards-pill">✦ <span id="shards-val">0</span></div>
+      </div>
+      <div class="res-group">
+        <button class="icon-btn" id="help-btn" title="Как играть">?</button>
+        <button class="icon-btn" id="mute-btn" title="Звук">🔊</button>
+      </div>
+    </div>
+
+    <div class="monster-stage">
+      <div class="floor-row">
+        <div class="floor-badge" id="floor-badge">Этаж 1 • Подвал Таверны</div>
+        <div class="floor-nav">
+          <button class="nav-btn" id="floor-prev-btn">◀</button>
+          <button class="nav-btn" id="floor-next-btn">▶</button>
+        </div>
+      </div>
+      <div class="monster-card" id="monster-card">
+        <div class="monster-avatar" id="monster-avatar"></div>
+        <div class="monster-info">
+          <div class="m-head">
+            <div class="m-name" id="monster-name">Подвальная крыса</div>
+            <div class="m-tag" id="monster-tag">0/3</div>
           </div>
-          <div class="boss-pill" id="boss-pill"></div>
-        </div>
-        <div class="hud-right">
-          <button class="icon-btn" id="codex-btn" title="Кодекс">📖</button>
-          <button class="icon-btn" id="restart-btn" title="Новый забег">↻</button>
-          <button class="icon-btn" id="mute-btn" title="Звук">🔊</button>
-        </div>
-      </div>
-
-      <div class="target-wrap">
-        <div class="target-meta">
-          <div class="target-score"><b id="score-now">0</b> <span>/ <span id="score-target">30</span></span></div>
-          <div class="run-total">Забег: <b id="run-score-val">0</b></div>
-        </div>
-        <div class="progress-track">
-          <div class="progress-fill" id="progress-fill"></div>
+          <div class="hp-track">
+            <div class="hp-fill" id="monster-hp-fill"></div>
+            <div class="hp-text" id="monster-hp-text">10 / 10</div>
+          </div>
+          <div class="m-foot" id="monster-reward">+6 🪙</div>
         </div>
       </div>
-
-      <div class="relic-strip" id="relic-strip"></div>
+      <div id="dmg-pop-layer"></div>
     </div>
 
     <div id="stage-area">
       <div id="canvas-wrap"></div>
       <div id="labels-layer"></div>
-      <div id="roll-banner"></div>
       <div id="info-toast"></div>
-      <div id="swipe-hint">Свайпни по столу • Центр круга даёт бонус</div>
+      <div id="swipe-hint">Свайпни по столу, чтобы ударить монстра</div>
     </div>
 
     <div class="controls">
-      <div class="pouch-bar">
-        <div class="pouch-row" id="pouch-row"></div>
-        <div class="rolls-pips" id="rolls-pips"></div>
+      <div class="action-row">
+        <button class="roll-btn" id="roll-btn">БРОСИТЬ</button>
+        <button class="auto-btn" id="auto-btn">АВТО: ВКЛ</button>
       </div>
-      <button class="roll-btn" id="roll-btn">БРОСИТЬ (4)</button>
+      <div class="tabs-row">
+        <button class="tab-btn" id="tab-forge">⚒ Кузница<span class="tab-dot" id="dot-forge"></span></button>
+        <button class="tab-btn" id="tab-altar" style="display:none;">✦ Алтарь<span class="tab-dot" id="dot-altar"></span></button>
+        <button class="tab-btn ascend-tab" id="tab-ascend" style="display:none;">◈ Разлом<span class="tab-dot" id="dot-ascend"></span></button>
+      </div>
     </div>
   </div>
 
-  <!-- МОДАЛКА КУЗНИЦЫ / СУНДУКА БОССА -->
-  <div class="modal-backdrop" id="forge-modal">
+  <!-- ВЫДВИЖНАЯ ПАНЕЛЬ ПРОКАЧКИ -->
+  <div class="drawer" id="drawer">
+    <div class="drawer-head">
+      <div class="drawer-title" id="drawer-title">КУЗНИЦА</div>
+      <button class="drawer-close" id="drawer-close">Скрыть</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </div>
+
+  <!-- СПРАВКА -->
+  <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
-      <div class="modal-title" id="forge-title">КУЗНИЦА</div>
-      <div class="modal-sub" id="forge-subtitle">Выбери усиление</div>
-      <div class="forge-cards" id="forge-cards"></div>
-      <button class="sec-btn" id="forge-reroll-btn">🎲 Обновить витрину (1)</button>
-    </div>
-  </div>
-
-  <!-- МОДАЛКА ПОБЕДЫ -->
-  <div class="modal-backdrop" id="victory-modal">
-    <div class="modal-box" style="text-align:center;">
-      <div class="modal-title" style="color:#e9d5ff;">ГРАНЬ ПРОЙДЕНА</div>
-      <div class="modal-sub">Финальный предел преодолён!</div>
-      <div class="go-stats" style="grid-template-columns:1fr 1fr;">
-        <div class="go-stat">
-          <div class="go-stat-lbl">Счёт забега</div>
-          <div class="go-stat-val" id="vic-score">0</div>
-        </div>
-        <div class="go-stat">
-          <div class="go-stat-lbl">Топ бросок</div>
-          <div class="go-stat-val" id="vic-best-roll">0</div>
-        </div>
+      <div class="modal-title">КАК ИГРАТЬ</div>
+      <div class="help-list">
+        <div>🎲 <b>Бросай кости</b> свайпом по столу или кнопкой — каждый бросок бьёт монстра сверху.</div>
+        <div>✦ <b>Центр круга</b> усиливает урон любой кости, остановившейся внутри.</div>
+        <div>⚒ <b>Кузница</b> — покупай новые кости, увеличивай число граней и перековывай материал ради огромного урона.</div>
+        <div>🪙 <b>Без проигрыша:</b> золото не сгорает, а в Алтаре скоро откроется автобросок.</div>
       </div>
-      <button class="roll-btn" id="vic-endless-btn" style="margin-top:15px;">ЗА ГРАНЬ (БЕСКОНЕЧНОСТЬ)</button>
-      <button class="sec-btn" id="vic-new-run-btn">Начать новый забег</button>
-    </div>
-  </div>
-
-  <!-- МОДАЛКА КОНЦА ЗАБЕГА -->
-  <div class="modal-backdrop" id="gameover-modal">
-    <div class="modal-box" style="text-align:center;">
-      <div class="modal-title">ФАКЕЛ ПОГАС</div>
-      <div class="modal-sub">Броски закончились до пробития цели</div>
-      <div class="record-pill" id="go-record-badge">★ НОВЫЙ РЕКОРД ★</div>
-      <div class="go-stats">
-        <div class="go-stat">
-          <div class="go-stat-lbl">Раунд</div>
-          <div class="go-stat-val" id="go-round">1</div>
-        </div>
-        <div class="go-stat">
-          <div class="go-stat-lbl">Счёт</div>
-          <div class="go-stat-val" id="go-score">0</div>
-        </div>
-        <div class="go-stat">
-          <div class="go-stat-lbl">Топ бросок</div>
-          <div class="go-stat-val" id="go-best-roll">0</div>
-        </div>
-      </div>
-      <button class="roll-btn" id="new-run-btn" style="margin-top:16px;">НОВЫЙ ЗАБЕГ</button>
-    </div>
-  </div>
-
-  <!-- МОДАЛКА КОДЕКСА -->
-  <div class="modal-backdrop" id="codex-modal">
-    <div class="modal-box">
-      <div class="modal-title">КОДЕКС</div>
-      <div class="modal-sub">Рекорды и открытая коллекция</div>
-      <div id="codex-body"></div>
-      <button class="sec-btn" id="codex-close-btn">Закрыть</button>
+      <button class="roll-btn" id="help-close" style="margin-top:14px;width:100%;padding:10px;font-size:13px;">ПОНЯТНО</button>
     </div>
   </div>
 
@@ -790,6 +735,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=5"></script>
+  <script type="module" src="./js/game.js?v=6"></script>
 </body>
 </html>
