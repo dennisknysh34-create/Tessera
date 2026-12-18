@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { DICE_TYPES, DICE_META, MATERIAL_META } from "./content.js?v=6";
+import { DICE_TYPES, DICE_META, MATERIAL_META } from "./content.js?v=7";
 
 export { DICE_TYPES };
 export const MATERIALS = MATERIAL_META;
@@ -56,16 +56,16 @@ export const PHYSICS_PROFILES = {
     buoyancy: 0
   },
   aether: {
-    mass: 0.50,
-    restitution: 0.64,
-    friction: 0.18,
-    linearDamping: 0.06,
-    angularDamping: 0.08,
-    throwSpeedMul: 1.30,
-    throwLiftMul: 1.36,
-    spinMul: 1.45,
-    thudWeight: 0.14,
-    buoyancy: 13.5
+    mass: 0.92,
+    restitution: 0.44,
+    friction: 0.28,
+    linearDamping: 0.16,
+    angularDamping: 0.19,
+    throwSpeedMul: 1.18,
+    throwLiftMul: 1.12,
+    spinMul: 1.28,
+    thudWeight: 0.22,
+    buoyancy: 0
   }
 };
 
@@ -129,47 +129,47 @@ function getRubyGemShaderMaterial() {
         vec3 V = normalize(cameraPosition - vWorldPos);
         float ndotv = clamp(dot(N, V), 0.0, 1.0);
 
-        // Преломлённый луч внутри кристалла корунда (IOR 1.77)
+        // Настоящий «голубиная кровь» рубин (корунд, IOR 1.77):
+        // почти нулевой зелёный канал, чтобы ACES не выбеливал красный в розовый бабл-гам!
         vec3 R = refract(-V, N, 0.565);
-        vec3 localR = normalize(vLocalNormal * 0.45 + R * 0.85);
+        vec3 localR = normalize(vLocalNormal * 0.4 + R * 0.9);
 
-        // Острые внутренние грани павильона самоцвета (контраст тёмного вина и алого огня)
+        // Внутренние грани павильона самоцвета (острый контраст тёмного вина и глубокого алого)
         float f1 = abs(dot(localR, normalize(vec3(0.81, 0.58, 0.12))));
         float f2 = abs(dot(localR, normalize(vec3(-0.62, 0.48, 0.62))));
         float f3 = abs(dot(localR, normalize(vec3(0.22, -0.78, 0.58))));
         float f4 = abs(dot(localR, normalize(vec3(-0.35, -0.42, -0.84))));
 
-        float fire1 = pow(max(f1, f2), 7.0);
-        float fire2 = pow(max(f3, f4), 10.0);
-        float deepCut = smoothstep(0.32, 0.92, f1 * f3 + f2 * f4);
+        float cut1 = pow(max(f1, f2), 6.0);
+        float cut2 = pow(max(f3, f4), 9.0);
+        float depth = smoothstep(0.28, 0.90, f1 * f3 + f2 * f4);
 
-        // Внутренние искры-вспышки при вращении кристалла
-        vec3 glintDir = normalize(vec3(0.45, 0.82, 0.35));
-        vec3 H1 = normalize(glintDir + V);
-        float spec1 = pow(max(dot(N, H1), 0.0), 96.0);
+        // Два резких ювелирных блика на гранях (высокий показатель степени -> не размывает красный)
+        vec3 L1 = normalize(vec3(0.45, 0.85, 0.35));
+        float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 160.0);
 
-        vec3 glintDir2 = normalize(vec3(-0.6, 0.65, -0.45));
-        vec3 H2 = normalize(glintDir2 + V);
-        float spec2 = pow(max(dot(N, H2), 0.0), 64.0);
+        vec3 L2 = normalize(vec3(-0.62, 0.68, -0.4));
+        float spec2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 110.0);
 
-        float sparkle = pow(abs(sin(dot(vLocalPos, vec3(19.0, 23.0, 17.0)) + dot(V, vLocalNormal) * 6.5)), 22.0);
+        // Мелкая кристаллическая искра внутри камня
+        float sparkle = pow(abs(sin(dot(vLocalPos, vec3(21.0, 27.0, 19.0)) + dot(V, vLocalNormal) * 7.5)), 28.0);
 
-        // Базовое глубокое поглощение (тёмный оксблад -> яркий рубин -> HDR-вспышка)
-        vec3 abyss = vec3(0.07, 0.004, 0.018);
-        vec3 blood = vec3(0.68, 0.015, 0.11);
-        vec3 crimsonFire = vec3(1.55, 0.07, 0.28);
-        vec3 pinkGlint = vec3(2.4, 1.05, 1.35);
+        vec3 oxblood = vec3(0.055, 0.001, 0.007);
+        vec3 pigeonBlood = vec3(0.42, 0.003, 0.022);
+        vec3 rubyFire = vec3(0.95, 0.008, 0.045);
 
-        vec3 col = mix(abyss, blood, deepCut * 0.85 + 0.15);
-        col += crimsonFire * (fire1 * 0.72 + fire2 * 1.15);
-        col += pinkGlint * (sparkle * 0.65 + spec1 * 1.45 + spec2 * 0.75);
+        vec3 col = mix(oxblood, pigeonBlood, depth * 0.82 + 0.12);
+        col += rubyFire * (cut1 * 0.55 + cut2 * 0.85);
+        col += vec3(1.15, 0.03, 0.09) * sparkle * 0.48;
 
-        // Острый хрустальный френель по граням
-        float fres = pow(1.0 - ndotv, 3.0);
-        col += vec3(1.25, 0.35, 0.55) * fres * 0.75;
+        // Тонкий глубокий красный Френель по рёбрам (без белого тумана!)
+        float fres = pow(1.0 - ndotv, 3.8);
+        col += vec3(0.68, 0.015, 0.045) * fres * 0.65;
 
-        // Лёгкая живая пульсация сердцевины
-        float pulse = 0.94 + 0.06 * sin(uTime * 2.2);
+        // Чистые точечные HDR-блики на полированной поверхности
+        col += vec3(1.85, 1.55, 1.55) * (spec1 * 1.15 + spec2 * 0.55);
+
+        float pulse = 0.96 + 0.04 * sin(uTime * 1.9);
         gl_FragColor = vec4(col * pulse, 1.0);
       }
     `
@@ -1365,18 +1365,11 @@ export function createDieVisual(type, matKey) {
 
   // Обычные 3D многогранники (d4..d20)
   if (matKey === "ruby") {
-    // Непрозрачное огранённое самоцветное ядро с кастомным GLSL-огнём
-    const innerGem = new THREE.Mesh(data.geometry, getRubyGemShaderMaterial());
-    innerGem.scale.setScalar(0.955);
-    innerGem.castShadow = true;
-    innerGem.receiveShadow = true;
-    innerGem.renderOrder = 0;
-    group.add(innerGem);
-
-    // Внешняя полированная гранёная оболочка для острых белых HDR-бликов на фасках
-    const outerCrystal = new THREE.Mesh(data.geometry, getDieMaterial("ruby"));
-    outerCrystal.renderOrder = 1;
-    group.add(outerCrystal);
+    const gemMesh = new THREE.Mesh(data.geometry, getRubyGemShaderMaterial());
+    gemMesh.castShadow = true;
+    gemMesh.receiveShadow = true;
+    gemMesh.renderOrder = 1;
+    group.add(gemMesh);
   } else {
     const bodyMesh = new THREE.Mesh(data.geometry, getDieMaterial(matKey));
     bodyMesh.castShadow = true;

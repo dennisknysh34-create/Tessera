@@ -4,13 +4,13 @@ export const DICE_TYPES = ["d4", "d6", "d8", "d10", "d12", "d20", "d36", "d64"];
 
 export const DICE_META = {
   d4:  { label: "d4",  name: "Тетраэдр",      max: 4,  dim: 3, mult: 1.0,  costBase: 0 },
-  d6:  { label: "d6",  name: "Гексаэдр",      max: 6,  dim: 3, mult: 1.15, costBase: 14 },
-  d8:  { label: "d8",  name: "Октаэдр",       max: 8,  dim: 3, mult: 1.35, costBase: 45 },
-  d10: { label: "d10", name: "Декаэдр",       max: 10, dim: 3, mult: 1.65, costBase: 140 },
-  d12: { label: "d12", name: "Додекаэдр",     max: 12, dim: 3, mult: 2.1,  costBase: 420 },
-  d20: { label: "d20", name: "Икосаэдр",      max: 20, dim: 3, mult: 3.0,  costBase: 1350 },
-  d36: { label: "4D",  name: "Тессеракт",     max: 36, dim: 4, mult: 5.5,  costBase: 9000,  needAscend: true },
-  d64: { label: "5D",  name: "Сингулярность", max: 64, dim: 5, mult: 11.0, costBase: 55000, needAscend: true }
+  d6:  { label: "d6",  name: "Гексаэдр",      max: 6,  dim: 3, mult: 1.15, costBase: 16 },
+  d8:  { label: "d8",  name: "Октаэдр",       max: 8,  dim: 3, mult: 1.35, costBase: 55 },
+  d10: { label: "d10", name: "Декаэдр",       max: 10, dim: 3, mult: 1.65, costBase: 175 },
+  d12: { label: "d12", name: "Додекаэдр",     max: 12, dim: 3, mult: 2.1,  costBase: 540 },
+  d20: { label: "d20", name: "Икосаэдр",      max: 20, dim: 3, mult: 3.0,  costBase: 1850 },
+  d36: { label: "4D",  name: "Тессеракт",     max: 36, dim: 4, mult: 6.0,  costBase: 12000, needChronicle: 1 },
+  d64: { label: "5D",  name: "Сингулярность", max: 64, dim: 5, mult: 13.0, costBase: 85000, needChronicle: 2 }
 };
 
 export const MATERIAL_ORDER = ["wood", "bronze", "ruby", "obsidian", "aether"];
@@ -25,7 +25,7 @@ export const MATERIAL_META = {
     weightLabel: "Лёгкий",
     dmgMul: 1.0,
     costBase: 0,
-    bonusShort: "Базовый урон ×1"
+    bonusShort: "Урон ×1 • Лёгкий и прыгучий"
   },
   bronze: {
     name: "Бронза",
@@ -34,20 +34,20 @@ export const MATERIAL_META = {
     inkStroke: "#241305",
     sparkColor: 0xffd27a,
     weightLabel: "Тяжёлый",
-    dmgMul: 1.85,
-    costBase: 32,
-    bonusShort: "Урон ×1.85 • Тяжёлый удар"
+    dmgMul: 1.9,
+    costBase: 36,
+    bonusShort: "Урон ×1.9 • Тяжёлый удар (Путь Титана)"
   },
   ruby: {
     name: "Рубин",
-    swatch: "#d91643",
+    swatch: "#9e0a24",
     ink: "#fff4d1",
     inkStroke: "#240208",
-    sparkColor: 0xff547c,
-    weightLabel: "Средний",
-    dmgMul: 3.4,
-    costBase: 185,
-    bonusShort: "Урон ×3.4 • Двойной крит"
+    sparkColor: 0xff3054,
+    weightLabel: "Плотный",
+    dmgMul: 3.6,
+    costBase: 220,
+    bonusShort: "Урон ×3.6 • Усиленный Крит (Путь Плута)"
   },
   obsidian: {
     name: "Обсидиан",
@@ -56,9 +56,9 @@ export const MATERIAL_META = {
     inkStroke: "#040407",
     sparkColor: 0xffb845,
     weightLabel: "Массивный",
-    dmgMul: 6.5,
-    costBase: 1100,
-    bonusShort: "Урон ×6.5 • Ударная волна"
+    dmgMul: 7.0,
+    costBase: 1450,
+    bonusShort: "Урон ×7 • Пробивает броню боссов"
   },
   aether: {
     name: "Эфир",
@@ -66,360 +66,448 @@ export const MATERIAL_META = {
     ink: "#ffffff",
     inkStroke: "#09182e",
     sparkColor: 0x7ce8ff,
-    weightLabel: "Парящий",
-    dmgMul: 13.0,
-    costBase: 7500,
-    bonusShort: "Урон ×13 • Всегда в круге"
+    weightLabel: "Звёздный",
+    dmgMul: 14.0,
+    costBase: 9800,
+    bonusShort: "Урон ×14 • Всегда заряжает Рунный круг"
   }
 };
 
-export const SLOT_COSTS = [0, 12, 55, 220, 950, 4200, 18000, 85000];
+export const SLOT_COSTS = [0, 14, 65, 280, 1250, 5600, 26000, 130000];
 
-export const REALMS = [
+// 6 связных глав классического фэнтези-спуска -> космический финал
+export const CHAPTERS = [
   {
     id: 1,
-    name: "Подвал Таверны",
+    num: "Глава I",
+    name: "Погреб «Сломанной Кости»",
+    subtitle: "Старт приключения под полом таверны",
     accent: "#f3cd66",
-    bgHex: 0x09080c,
+    bgHex: 0x16100c,
     gravity: -40,
-    dustColor: [255, 224, 150],
-    dustRise: 0,
-    lightKey: 0xffe7c2,
-    lightTorch: 0xff9a3d,
-    lightRim: 0x88b4ff
+    dustColor: [255, 218, 138],
+    dustRise: 0.02,
+    lightKey: 0xffe4b8,
+    lightTorch: 0xff9436,
+    lightRim: 0x86a8ff,
+    bossRolls: 6,
+    bossTrait: "Быстрый",
+    bossTraitDesc: "Нужно одолеть за 6 бросков до его наскока.",
+    introDM: "Добро пожаловать в «Сломанную Кость». Трактирщик бледен: в винном погребе кто-то прогрыз стену. Бери первую кость — поглядим, кто там скребётся."
   },
   {
     id: 2,
-    name: "Гномья Кузня",
-    accent: "#fb923c",
-    bgHex: 0x100807,
-    gravity: -42,
-    dustColor: [255, 130, 52],
-    dustRise: 0.45,
-    lightKey: 0xffd2a6,
-    lightTorch: 0xff5e1a,
-    lightRim: 0xffa64d
+    num: "Глава II",
+    name: "Забытые Катакомбы",
+    subtitle: "Склепы старого города за проломом в стене",
+    accent: "#7dd3fc",
+    bgHex: 0x090f16,
+    gravity: -40,
+    dustColor: [110, 214, 255],
+    dustRise: 0.14,
+    lightKey: 0xd6eeff,
+    lightTorch: 0x38bdf8,
+    lightRim: 0x818cf8,
+    bossRolls: 6,
+    bossTrait: "Костяной щит",
+    bossTraitDesc: "Срезает 20% урона от слабых бросков без крита или тяжести.",
+    introDM: "За королевской норой зияет древний проход. Воздух пахнет сырым камнем и старой магией — под таверной прятались городские катакомбы."
   },
   {
     id: 3,
-    name: "Хрустальный Склеп",
-    accent: "#67e8f9",
-    bgHex: 0x070c12,
-    gravity: -38,
-    dustColor: [110, 232, 255],
-    dustRise: 0.18,
-    lightKey: 0xdff6ff,
-    lightTorch: 0x38bdf8,
-    lightRim: 0xa78bfa
+    num: "Глава III",
+    name: "Заброшенная Кузня Глубин",
+    subtitle: "Древние гномьи залы, где ещё тлеют горны",
+    accent: "#fb923c",
+    bgHex: 0x170a06,
+    gravity: -42,
+    dustColor: [255, 128, 48],
+    dustRise: 0.45,
+    lightKey: 0xffd2a0,
+    lightTorch: 0xff5a18,
+    lightRim: 0xffa84c,
+    bossRolls: 6,
+    bossTrait: "Кованая броня",
+    bossTraitDesc: "Снижает обычный урон на 25%. Ударные волны и Обсидиан пробивают насквозь.",
+    introDM: "Спуск за троном Костяного Рыцаря выводит к жару. Огромные гномьи меха до сих пор качают воздух сами по себе — здесь правят железо и огонь."
   },
   {
     id: 4,
-    name: "Астральный Разлом",
-    accent: "#c084fc",
-    bgHex: 0x090614,
-    gravity: -20,
-    dustColor: [204, 152, 255],
-    dustRise: 0.12,
-    lightKey: 0xf0e4ff,
-    lightTorch: 0xc084fc,
-    lightRim: 0x38bdf8
+    num: "Глава IV",
+    name: "Чертоги Пепла",
+    subtitle: "Вулканическое логово за вратами Кузни",
+    accent: "#f87171",
+    bgHex: 0x160708,
+    gravity: -41,
+    dustColor: [255, 96, 64],
+    dustRise: 0.55,
+    lightKey: 0xffcfb8,
+    lightTorch: 0xef4444,
+    lightRim: 0xf59e0b,
+    bossRolls: 7,
+    bossTrait: "Драконья чешуя",
+    bossTraitDesc: "Грозный жар! Пробивается критами, молниями и мощными комбо.",
+    introDM: "За расплавленными вратами Кузни открывается исполинский свод. Горы золота блестят в свете лавы... и одна из этих гор только что открыла глаз."
+  },
+  {
+    id: 5,
+    num: "Глава V",
+    name: "Перевёрнутая Башня",
+    subtitle: "Портал со дна сокровищницы в цитадель Архимага",
+    accent: "#a78bfa",
+    bgHex: 0x0c091a,
+    gravity: -35,
+    dustColor: [184, 152, 255],
+    dustRise: 0.22,
+    lightKey: 0xe6e0ff,
+    lightTorch: 0x8b5cf6,
+    lightRim: 0x38bdf8,
+    bossRolls: 7,
+    bossTrait: "Зеркальный барьер",
+    bossTraitDesc: "Отражает 20% обычного урона; магия Рунного круга и молнии бьют в полную силу.",
+    introDM: "Под телом дракона пульсирует синий разлом. Шаг внутрь — и гравитация дрожит: ты стоишь на потолке Башни того, кто населил все эти подземелья."
+  },
+  {
+    id: 6,
+    num: "Глава VI",
+    name: "Стол Архитектора",
+    subtitle: "За ширмой Мастера, где рождаются грани реальности",
+    accent: "#e879f9",
+    bgHex: 0x090516,
+    gravity: -28,
+    dustColor: [224, 148, 255],
+    dustRise: 0.16,
+    lightKey: 0xf5e8ff,
+    lightTorch: 0xd946ef,
+    lightRim: 0x22d3ee,
+    bossRolls: 7,
+    bossTrait: "Искажение граней",
+    bossTraitDesc: "Финальное испытание за пределами трёх измерений.",
+    introDM: "Погоди... декорации рассыпаются! Ты прошёл сквозь мою ширму Мастера прямо к истоку костей. Ну что ж — сыграем без правил!"
   }
 ];
 
-export function getRealmForFloor(floor) {
-  const idx = Math.min(3, Math.floor((Math.max(1, floor) - 1) / 5));
-  return REALMS[idx];
+export function getChapterForFloor(floor) {
+  const idx = Math.min(CHAPTERS.length - 1, Math.floor((Math.max(1, floor) - 1) / 5));
+  return CHAPTERS[idx];
 }
 
 export function getMonsterHp(floor) {
   const isBoss = floor % 5 === 0;
-  let hp = 10 * Math.pow(1.48, floor - 1);
-  if (isBoss) hp *= 2.4;
+  let hp = 12 * Math.pow(1.42, floor - 1);
+  if (floor > 15) hp *= Math.pow(1.06, floor - 15);
+  if (floor > 25) hp *= Math.pow(1.10, floor - 25);
+  if (isBoss) hp *= 2.75;
   return Math.round(hp);
 }
 
 export function getMonsterGold(floor) {
   const isBoss = floor % 5 === 0;
-  let g = 6 * Math.pow(1.36, floor - 1);
-  if (isBoss) g *= 3.5;
+  let g = 8 * Math.pow(1.34, floor - 1);
+  if (floor > 15) g *= Math.pow(1.06, floor - 15);
+  if (floor > 25) g *= Math.pow(1.08, floor - 25);
+  if (isBoss) g *= 4.0;
   return Math.round(g);
 }
 
-const MONSTER_POOL = {
-  1: [
-    { key: "rat", name: "Подвальная крыса", color: "#c29b70" },
-    { key: "slime", name: "Болотный слизень", color: "#4ade80" },
-    { key: "goblin", name: "Гоблин-ворюга", color: "#84cc16" },
-    { key: "mimic", name: "Жадный мимик", color: "#f59e0b" }
-  ],
-  2: [
-    { key: "orc", name: "Орк-наёмник", color: "#f97316" },
-    { key: "golem", name: "Угольный голем", color: "#fb923c" },
-    { key: "goblin", name: "Гоблин-пироман", color: "#ef4444" },
-    { key: "mimic", name: "Кованый мимик", color: "#fbbf24" }
-  ],
-  3: [
-    { key: "skeleton", name: "Скелет-страж", color: "#94a3b8" },
-    { key: "wraith", name: "Призрак склепа", color: "#38bdf8" },
-    { key: "gargoyle", name: "Хрустальная горгулья", color: "#67e8f9" },
-    { key: "lich", name: "Ученик лича", color: "#a78bfa" }
-  ],
-  4: [
-    { key: "eye", name: "Око Разлома", color: "#c084fc" },
-    { key: "wraith", name: "Астральная тень", color: "#e879f9" },
-    { key: "golem", name: "Квантовый страж", color: "#67e8f9" },
-    { key: "lich", name: "Хранитель Граней", color: "#f472b6" }
-  ]
-};
+// 30 уникальных встреч (24 монстра + 6 боссов глав)
+const FLOOR_ROSTER = {
+  1:  { key: "rat",          name: "Погребная крыса",    color: "#c29b70" },
+  2:  { key: "slime",        name: "Винный слизень",     color: "#4ade80" },
+  3:  { key: "goblin",       name: "Гоблин-мародёр",     color: "#84cc16" },
+  4:  { key: "mimic",        name: "Бочка-мимик",        color: "#f59e0b" },
+  5:  { key: "boss_rat",     name: "Король Крыс",        color: "#fbbf24", boss: true },
 
-const BOSS_POOL = [
-  { key: "boss_king_rat", name: "Король Крыс", color: "#f59e0b" },
-  { key: "boss_colossus", name: "Железный Колосс", color: "#fb923c" },
-  { key: "boss_dragon", name: "Древний Дракон", color: "#ef4444" },
-  { key: "boss_architect", name: "Архитектор Граней", color: "#c084fc" }
-];
+  6:  { key: "skeleton",     name: "Скелет-дозорный",    color: "#cbd5e1" },
+  7:  { key: "spider",       name: "Склеповый паук",     color: "#818cf8" },
+  8:  { key: "ghoul",        name: "Упырь катакомб",     color: "#38bdf8" },
+  9:  { key: "necro",        name: "Ученик некроманта",  color: "#a78bfa" },
+  10: { key: "boss_knight",  name: "Костяной Рыцарь",    color: "#38bdf8", boss: true },
+
+  11: { key: "imp",          name: "Угольный бес",       color: "#f97316" },
+  12: { key: "orc",          name: "Орк-рудокоп",        color: "#fb923c" },
+  13: { key: "armor",        name: "Живые латы",         color: "#f59e0b" },
+  14: { key: "golem",        name: "Рунный голем",       color: "#ef4444" },
+  15: { key: "boss_colossus",name: "Кузнечный Колосс",   color: "#fb923c", boss: true },
+
+  16: { key: "kobold",       name: "Кобольд-фанатик",    color: "#fb7185" },
+  17: { key: "salamander",   name: "Огненная саламандра",color: "#f97316" },
+  18: { key: "wyvern",       name: "Пепельный виверн",   color: "#ef4444" },
+  19: { key: "drakeguard",   name: "Страж Сокровищницы", color: "#fbbf24" },
+  20: { key: "boss_dragon",  name: "Алый Дракон",        color: "#ef4444", boss: true },
+
+  21: { key: "grimoire",     name: "Живой Гримуар",      color: "#a78bfa" },
+  22: { key: "gargoyle",     name: "Хрустальная горгулья",color: "#67e8f9" },
+  23: { key: "chimera",      name: "Чародейская химера", color: "#c084fc" },
+  24: { key: "mirror_self",  name: "Зеркальный двойник", color: "#818cf8" },
+  25: { key: "boss_mage",    name: "Архимаг-Хранитель",  color: "#c084fc", boss: true },
+
+  26: { key: "eye",          name: "Око Разлома",        color: "#e879f9" },
+  27: { key: "wraith",       name: "Астральный жнец",    color: "#38bdf8" },
+  28: { key: "poly_sentinel",name: "Страж Многогранника",color: "#67e8f9" },
+  29: { key: "chrono_echo",  name: "Эхо Хроники",        color: "#f472b6" },
+  30: { key: "boss_architect",name: "Архитектор Граней", color: "#e879f9", boss: true }
+};
 
 export function getMonsterForFloor(floor) {
   const isBoss = floor % 5 === 0;
-  const realm = getRealmForFloor(floor);
+  const ch = getChapterForFloor(floor);
   let info;
-  if (isBoss) {
-    const bIdx = Math.min(BOSS_POOL.length - 1, Math.floor(floor / 5) - 1);
-    info = BOSS_POOL[bIdx];
-    const loopNum = Math.floor((floor - 1) / 20);
-    const suffix = loopNum > 0 ? ` +${loopNum}` : "";
-    return { ...info, name: info.name + suffix, isBoss: true, hp: getMonsterHp(floor), gold: getMonsterGold(floor) };
+  if (floor <= 30) {
+    info = FLOOR_ROSTER[floor];
+  } else {
+    const loop = Math.floor((floor - 1) / 30);
+    const wrapped = 26 + ((floor - 1) % 5);
+    info = FLOOR_ROSTER[wrapped];
+    info = { ...info, name: `${info.name} (За Гранью +${loop})` };
   }
-  const list = MONSTER_POOL[realm.id] || MONSTER_POOL[1];
-  info = list[(floor - 1) % list.length];
-  return { ...info, isBoss: false, hp: getMonsterHp(floor), gold: getMonsterGold(floor) };
-}
-
-// Стилизованная тёмно-фэнтезийная векторная графика монстров
-export function getMonsterSvg(key, accent = "#f3cd66") {
-  const svgs = {
-    rat: `
-      <ellipse cx="42" cy="54" rx="22" ry="15" fill="#4a382c" stroke="#8a6c54" stroke-width="2"/>
-      <circle cx="26" cy="36" r="8" fill="#5c4637" stroke="#8a6c54" stroke-width="2"/>
-      <circle cx="26" cy="36" r="4" fill="#9e6358"/>
-      <circle cx="48" cy="34" r="8" fill="#5c4637" stroke="#8a6c54" stroke-width="2"/>
-      <circle cx="48" cy="34" r="4" fill="#9e6358"/>
-      <ellipse cx="38" cy="48" rx="16" ry="12" fill="#5e4839"/>
-      <circle cx="32" cy="45" r="2.8" fill="#ff3b3b"/>
-      <circle cx="44" cy="45" r="2.8" fill="#ff3b3b"/>
-      <polygon points="36,52 40,52 38,56" fill="#e5989b"/>
-      <path d="M58 56 Q72 48 68 34" fill="none" stroke="#9e6358" stroke-width="3" stroke-linecap="round"/>
-      <path d="M24 51 L15 48 M24 54 L15 56 M52 51 L61 48 M52 54 L61 56" stroke="#d4c5b4" stroke-width="1.4" opacity="0.7"/>
-    `,
-    slime: `
-      <path d="M16 58 Q14 30 40 24 Q66 30 64 58 Q52 65 40 64 Q28 65 16 58 Z" fill="#166534" stroke="#4ade80" stroke-width="2.2"/>
-      <path d="M23 53 Q24 36 40 31 Q55 36 57 53" fill="#22c55e" opacity="0.45"/>
-      <circle cx="31" cy="46" r="3.5" fill="#ecfccb"/>
-      <circle cx="49" cy="46" r="3.5" fill="#ecfccb"/>
-      <circle cx="31" cy="46" r="1.5" fill="#052e16"/>
-      <circle cx="49" cy="46" r="1.5" fill="#052e16"/>
-      <circle cx="52" cy="36" r="3" fill="#bbf7d0" opacity="0.6"/>
-      <circle cx="27" cy="56" r="2.2" fill="#bbf7d0" opacity="0.45"/>
-    `,
-    goblin: `
-      <polygon points="10,36 28,40 26,48" fill="#4d7c0f" stroke="#84cc16" stroke-width="1.8"/>
-      <polygon points="70,36 52,40 54,48" fill="#4d7c0f" stroke="#84cc16" stroke-width="1.8"/>
-      <ellipse cx="40" cy="44" rx="18" ry="17" fill="#3f6212" stroke="#84cc16" stroke-width="2"/>
-      <path d="M28 40 L37 43 L29 45 Z" fill="#fde047"/>
-      <path d="M52 40 L43 43 L51 45 Z" fill="#fde047"/>
-      <path d="M31 53 Q40 58 49 53" fill="none" stroke="#1a2e05" stroke-width="2.5"/>
-      <polygon points="34,53 36,57 38,54" fill="#fefce8"/>
-      <polygon points="46,53 44,57 42,54" fill="#fefce8"/>
-    `,
-    mimic: `
-      <rect x="18" y="34" width="44" height="28" rx="4" fill="#5c3416" stroke="#d97706" stroke-width="2.2"/>
-      <path d="M18 34 L22 22 L58 22 L62 34 Z" fill="#78350f" stroke="#f59e0b" stroke-width="2"/>
-      <rect x="18" y="34" width="44" height="10" fill="#1c0808"/>
-      <polygon points="22,34 26,41 30,34 34,41 38,34 42,41 46,34 50,41 54,34 58,41 58,34" fill="#fef3c7"/>
-      <circle cx="31" cy="28" r="3" fill="#ff3b3b"/>
-      <circle cx="49" cy="28" r="3" fill="#ff3b3b"/>
-      <path d="M36 42 Q40 52 46 47" fill="none" stroke="#f43f5e" stroke-width="4" stroke-linecap="round"/>
-    `,
-    orc: `
-      <rect x="22" y="24" width="36" height="36" rx="11" fill="#365314" stroke="#f97316" stroke-width="2"/>
-      <path d="M24 34 L36 39 M56 34 L44 39" stroke="#1a2e05" stroke-width="3.2" stroke-linecap="round"/>
-      <circle cx="32" cy="40" r="2.8" fill="#ff4d2e"/>
-      <circle cx="48" cy="40" r="2.8" fill="#ff4d2e"/>
-      <polygon points="29,56 32,46 35,56" fill="#fef3c7"/>
-      <polygon points="45,56 48,46 51,56" fill="#fef3c7"/>
-      <path d="M26 24 L20 18 M54 24 L60 18" stroke="#fb923c" stroke-width="3" stroke-linecap="round"/>
-    `,
-    golem: `
-      <polygon points="40,14 62,28 58,58 22,58 18,28" fill="#292524" stroke="#fb923c" stroke-width="2.2"/>
-      <path d="M40 14 L40 58 M18 28 L62 28" stroke="#fb923c" stroke-width="1.4" opacity="0.5"/>
-      <polygon points="28,36 36,38 29,42" fill="#ff7028"/>
-      <polygon points="52,36 44,38 51,42" fill="#ff7028"/>
-      <path d="M30 49 L40 46 L50 49" fill="none" stroke="#ff7028" stroke-width="2.4"/>
-    `,
-    skeleton: `
-      <ellipse cx="40" cy="36" rx="18" ry="16" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/>
-      <rect x="30" y="48" width="20" height="12" rx="3" fill="#cbd5e1" stroke="#64748b" stroke-width="2"/>
-      <circle cx="33" cy="36" r="4.5" fill="#0f172a"/>
-      <circle cx="47" cy="36" r="4.5" fill="#0f172a"/>
-      <circle cx="33" cy="36" r="1.8" fill="#38bdf8"/>
-      <circle cx="47" cy="36" r="1.8" fill="#38bdf8"/>
-      <polygon points="40,41 37,46 43,46" fill="#0f172a"/>
-      <path d="M34 52 V59 M40 52 V59 M46 52 V59" stroke="#334155" stroke-width="1.8"/>
-    `,
-    wraith: `
-      <path d="M20 62 Q18 22 40 16 Q62 22 60 62 L52 54 L46 62 L40 54 L34 62 L28 54 Z" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
-      <ellipse cx="40" cy="36" rx="11" ry="13" fill="#020617"/>
-      <circle cx="36" cy="35" r="2.6" fill="#38bdf8"/>
-      <circle cx="44" cy="35" r="2.6" fill="#38bdf8"/>
-    `,
-    gargoyle: `
-      <path d="M8 26 Q20 18 30 34 L22 48 Z" fill="#1e293b" stroke="#67e8f9" stroke-width="1.8"/>
-      <path d="M72 26 Q60 18 50 34 L58 48 Z" fill="#1e293b" stroke="#67e8f9" stroke-width="1.8"/>
-      <polygon points="40,20 53,36 48,58 32,58 27,36" fill="#334155" stroke="#67e8f9" stroke-width="2"/>
-      <circle cx="35" cy="37" r="2.5" fill="#67e8f9"/>
-      <circle cx="45" cy="37" r="2.5" fill="#67e8f9"/>
-    `,
-    lich: `
-      <path d="M24 26 L30 14 L36 22 L40 11 L44 22 L50 14 L56 26 Z" fill="#581c87" stroke="#c084fc" stroke-width="1.8"/>
-      <ellipse cx="40" cy="40" rx="16" ry="17" fill="#1e1b4b" stroke="#a78bfa" stroke-width="2"/>
-      <circle cx="34" cy="39" r="3.2" fill="#e879f9"/>
-      <circle cx="46" cy="39" r="3.2" fill="#e879f9"/>
-      <path d="M33 50 L40 54 L47 50" fill="none" stroke="#c084fc" stroke-width="2"/>
-    `,
-    eye: `
-      <path d="M12 40 Q40 14 68 40 Q40 66 12 40 Z" fill="#1e1035" stroke="#c084fc" stroke-width="2.4"/>
-      <circle cx="40" cy="40" r="12" fill="#7c3aed" stroke="#e9d5ff" stroke-width="1.6"/>
-      <ellipse cx="40" cy="40" rx="4" ry="10" fill="#090414"/>
-      <circle cx="44" cy="36" r="2.2" fill="#ffffff"/>
-    `,
-    boss_king_rat: `
-      <path d="M26 24 L30 14 L36 21 L40 12 L44 21 L50 14 L54 24 Z" fill="#f59e0b" stroke="#fef08a" stroke-width="1.8"/>
-      <ellipse cx="40" cy="44" rx="22" ry="17" fill="#451a03" stroke="#f59e0b" stroke-width="2.4"/>
-      <circle cx="31" cy="41" r="3.5" fill="#ff2e2e"/>
-      <circle cx="49" cy="41" r="3.5" fill="#ff2e2e"/>
-      <polygon points="34,52 37,58 40,52 43,58 46,52" fill="#fef3c7"/>
-    `,
-    boss_colossus: `
-      <polygon points="40,10 66,24 62,62 18,62 14,24" fill="#1c1917" stroke="#fb923c" stroke-width="2.8"/>
-      <polygon points="40,18 56,28 53,54 27,54 24,28" fill="#431407" stroke="#f97316" stroke-width="1.6"/>
-      <rect x="27" y="33" width="26" height="6" rx="2" fill="#ff5500"/>
-      <path d="M29 48 H51" stroke="#fb923c" stroke-width="3" stroke-linecap="round"/>
-    `,
-    boss_dragon: `
-      <path d="M12 20 L28 32 L22 14 Z" fill="#7f1d1d" stroke="#ef4444" stroke-width="2"/>
-      <path d="M68 20 L52 32 L58 14 Z" fill="#7f1d1d" stroke="#ef4444" stroke-width="2"/>
-      <polygon points="40,18 60,34 52,60 40,65 28,60 20,34" fill="#450a0a" stroke="#ef4444" stroke-width="2.4"/>
-      <polygon points="28,37 37,40 30,44" fill="#fde047"/>
-      <polygon points="52,37 43,40 50,44" fill="#fde047"/>
-      <polygon points="34,54 37,61 40,55 43,61 46,54" fill="#fef3c7"/>
-    `,
-    boss_architect: `
-      <rect x="18" y="18" width="44" height="44" fill="none" stroke="#c084fc" stroke-width="2.4" transform="rotate(45 40 40)"/>
-      <rect x="25" y="25" width="30" height="30" fill="#1e1038" stroke="#67e8f9" stroke-width="2"/>
-      <circle cx="40" cy="40" r="8" fill="#e879f9"/>
-      <circle cx="40" cy="40" r="3.5" fill="#ffffff"/>
-    `
+  return {
+    ...info,
+    isBoss,
+    hp: getMonsterHp(floor),
+    gold: getMonsterGold(floor),
+    bossRolls: isBoss ? ch.bossRolls : 0,
+    bossTrait: isBoss ? ch.bossTrait : "",
+    bossTraitDesc: isBoss ? ch.bossTraitDesc : ""
   };
-  return `<svg viewBox="0 0 80 76" width="68" height="64" class="monster-svg">${svgs[key] || svgs.rat}</svg>`;
 }
 
-// Улучшения Алтаря (пассивная инкрементальная прокачка)
-export const ALTAR_UPGRADES = [
+// --- 3 ОСМЫСЛЕННЫЕ ВЕТКИ ТАЛАНТОВ + АВТОБРОСОК ---
+export const TALENT_PATHS = [
   {
-    id: "auto_roll",
-    name: "Рука Голема (Автобросок)",
+    id: "utility",
+    name: "Подручные Мастера",
+    accent: "#6ee7b7",
+    nodes: [
+      {
+        id: "auto_roll",
+        name: "Рука Голема",
+        maxLvl: 6,
+        baseCost: 26,
+        costMul: 2.45,
+        desc: (lvl) =>
+          lvl === 0
+            ? "Сама бросает кости каждые 2.5 сек — чистый релакс."
+            : `Автобросок каждые ${Math.max(0.75, 2.5 - (lvl - 1) * 0.34).toFixed(2)} сек.`
+      }
+    ]
+  },
+  {
+    id: "titan",
+    name: "Путь Титана (Сила и Вес)",
+    accent: "#fb923c",
+    nodes: [
+      {
+        id: "titan_clash",
+        name: "Ударная Волна",
+        maxLvl: 12,
+        baseCost: 24,
+        costMul: 1.72,
+        desc: (lvl) =>
+          lvl === 0
+            ? "Каждое физическое столкновение костей высекает +18% доп. урона!"
+            : `Каждое столкновение костей даёт +${lvl * 18}% → +${(lvl + 1) * 18}% к урону броска.`
+      },
+      {
+        id: "titan_crush",
+        name: "Сокрушение Брони",
+        maxLvl: 10,
+        baseCost: 85,
+        costMul: 1.95,
+        desc: (lvl) =>
+          lvl === 0
+            ? "Тяжёлые кости (Бронза/Обсидиан) бьют +35% сильнее и игнорируют броню боссов."
+            : `Тяжёлые кости: +${lvl * 35}% → +${(lvl + 1) * 35}% урона и пробитие брони.`
+      }
+    ]
+  },
+  {
+    id: "rogue",
+    name: "Путь Плута (Криты и Золото)",
+    accent: "#facc15",
+    nodes: [
+      {
+        id: "rogue_crit",
+        name: "Смертельный Крит",
+        maxLvl: 12,
+        baseCost: 30,
+        costMul: 1.78,
+        desc: (lvl) => {
+          const cur = (2.0 + lvl * 0.6).toFixed(1);
+          const nxt = (2.0 + (lvl + 1) * 0.6).toFixed(1);
+          return `Максимальная грань: ×${cur} → ×${nxt} урона. На ур. 3+ критует и грань (макс - 1)!`;
+        }
+      },
+      {
+        id: "rogue_greed",
+        name: "Карманная Кража",
+        maxLvl: 12,
+        baseCost: 42,
+        costMul: 1.82,
+        desc: (lvl) =>
+          lvl === 0
+            ? "+35% золота с монстров, а каждый Крит выбивает золото прямо во время боя!"
+            : `+${lvl * 35}% → +${(lvl + 1) * 35}% золота + золотой фонтан при каждом Крите.`
+      },
+      {
+        id: "rogue_combo",
+        name: "Шулерские Комбо",
+        maxLvl: 10,
+        baseCost: 75,
+        costMul: 1.95,
+        desc: (lvl) =>
+          `Пары, тройки и лесенки усиливаются на +${lvl * 45}% → +${(lvl + 1) * 45}%.`
+      }
+    ]
+  },
+  {
+    id: "mage",
+    name: "Путь Архимага (Рунный Круг)",
+    accent: "#38bdf8",
+    nodes: [
+      {
+        id: "mage_circle",
+        name: "Резонанс Круга",
+        maxLvl: 12,
+        baseCost: 34,
+        costMul: 1.85,
+        desc: (lvl) => {
+          const cur = (1.5 + lvl * 0.35).toFixed(2).replace(/\.?0+$/, "");
+          const nxt = (1.5 + (lvl + 1) * 0.35).toFixed(2).replace(/\.?0+$/, "");
+          return `Урон в центре круга: ×${cur} → ×${nxt}. На ур. 3+ сам круг расширяется на +22%!`;
+        }
+      },
+      {
+        id: "mage_bolt",
+        name: "Молния Архимага",
+        maxLvl: 10,
+        baseCost: 95,
+        costMul: 2.05,
+        desc: (lvl) =>
+          lvl === 0
+            ? "Кости в круге заряжают Сферу Маны (5 зарядов) → удар Молнией ×2.5 урона!"
+            : `Разряд Молнии с неба: ×${(2.5 + (lvl - 1) * 0.9).toFixed(1)} → ×${(2.5 + lvl * 0.9).toFixed(1)} урона (игнор брони).`
+      }
+    ]
+  }
+];
+
+export const ALL_TALENTS = TALENT_PATHS.flatMap((p) => p.nodes.map((n) => ({ ...n, pathAccent: p.accent })));
+
+export function getTalentCost(node, lvl) {
+  return Math.round(node.baseCost * Math.pow(node.costMul, lvl));
+}
+
+// --- НОВАЯ ХРОНИКА (ОСМЫСЛЕННЫЙ ПРЕСТИЖ) ---
+export const CHRONICLE_UPGRADES = [
+  {
+    id: "chr_power",
+    name: "Память Кампаний",
+    maxLvl: 10,
+    baseCost: 1,
+    costMul: 2.1,
+    desc: (lvl) => `Постоянный урон всех костей: ×${Math.pow(2, lvl)} → ×${Math.pow(2, lvl + 1)}`
+  },
+  {
+    id: "chr_gold",
+    name: "Наследие Гильдии",
+    maxLvl: 10,
+    baseCost: 1,
+    costMul: 1.95,
+    desc: (lvl) => `Постоянное золото: ×${(1 + lvl * 0.85).toFixed(2).replace(/\.?0+$/, "")} → ×${(1 + (lvl + 1) * 0.85).toFixed(2).replace(/\.?0+$/, "")} + стартовый капитал`
+  },
+  {
+    id: "chr_echo",
+    name: "Эхо Броска",
+    maxLvl: 5,
+    baseCost: 2,
+    costMul: 2.3,
     desc: (lvl) =>
       lvl === 0
-        ? "Сама бросает кости каждые 2.8 сек. Можно просто смотреть и качаться!"
-        : `Автобросок каждые ${Math.max(0.75, 2.8 - (lvl - 1) * 0.32).toFixed(2)} сек.`,
-    maxLvl: 7,
-    baseCost: 22,
-    costMul: 2.35,
-    accent: "#6ee7b7"
+        ? "18% шанс, что после броска по врагу ударит призрачное Эхо на 100% урона!"
+        : `Шанс призрачного Эха: ${lvl * 18}% → ${Math.min(90, (lvl + 1) * 18)}%`
   },
   {
-    id: "power",
-    name: "Заточка Граней",
-    desc: (lvl) => `Общий урон всех костей +${lvl * 25}% → +${(lvl + 1) * 25}%`,
-    maxLvl: 25,
-    baseCost: 18,
-    costMul: 1.55,
-    accent: "#f3cd66"
-  },
-  {
-    id: "rune_power",
-    name: "Сила Рунного Круга",
-    desc: (lvl) => {
-      const cur = (1.5 + lvl * 0.25).toFixed(2).replace(/\.?0+$/, "");
-      const nxt = (1.5 + (lvl + 1) * 0.25).toFixed(2).replace(/\.?0+$/, "");
-      return `Бонус в центре стола: ×${cur} → ×${nxt}`;
-    },
-    maxLvl: 10,
-    baseCost: 35,
-    costMul: 1.95,
-    accent: "#38bdf8"
-  },
-  {
-    id: "crit_power",
-    name: "Ярость Крита",
-    desc: (lvl) => `Максимальная грань бьёт в ×${(2.0 + lvl * 0.5).toFixed(1)} → ×${(2.5 + lvl * 0.5).toFixed(1)} сильнее`,
-    maxLvl: 10,
-    baseCost: 45,
-    costMul: 2.0,
-    accent: "#fde047"
-  },
-  {
-    id: "gold_greed",
-    name: "Золотая Жила",
-    desc: (lvl) => `Золото с монстров +${lvl * 30}% → +${(lvl + 1) * 30}%`,
-    maxLvl: 15,
-    baseCost: 40,
-    costMul: 1.75,
-    accent: "#fbbf24"
-  },
-  {
-    id: "combo_amp",
-    name: "Резонанс Комбо",
-    desc: (lvl) => `Пары, тройки и лесенки усиливаются на +${lvl * 40}% → +${(lvl + 1) * 40}%`,
-    maxLvl: 10,
-    baseCost: 75,
-    costMul: 2.1,
-    accent: "#c4b5fd"
+    id: "chr_veil",
+    name: "Взлом Ширмы",
+    maxLvl: 3,
+    baseCost: 4,
+    costMul: 2.6,
+    desc: (lvl) =>
+      lvl === 0
+        ? "Каждая кость внутри Рунного круга усиливает ВСЕ кости на столе на +20%!"
+        : `Аура круга для всего стола: +${lvl * 20}% → +${(lvl + 1) * 20}% за кость в круге.`
   }
 ];
 
-export function getAltarCost(upg, lvl) {
-  return Math.round(upg.baseCost * Math.pow(upg.costMul, lvl));
+export function getChronicleCost(upg, lvl) {
+  return Math.max(1, Math.round(upg.baseCost * Math.pow(upg.costMul, lvl)));
 }
 
-// Улучшения Вознесения (постоянные, за Осколки Грани)
-export const ASCEND_UPGRADES = [
-  {
-    id: "shard_dmg",
-    name: "Печать Вечности",
-    desc: (lvl) => `Постоянный урон ×${Math.pow(2, lvl)} → ×${Math.pow(2, lvl + 1)}`,
-    maxLvl: 10,
-    baseCost: 1,
-    costMul: 2.2
+// --- РЕПЛИКИ МАСТЕРА ПОДЗЕМЕЛИЙ (DM) ---
+export const DM_LINES = {
+  fumble: [
+    "Натуральная единица! Кость словно подмигнула монстру.",
+    "Эпический промах! В таверне бы над этим смеялись неделю.",
+    "Единица... Я даже записывать это не буду, просто кидай ещё.",
+    "Кость легла единицей вверх. Хорошо, что здесь нет дружественного огня!"
+  ],
+  crit: [
+    "НАТУРАЛЬНЫЙ КРИТ! Блестящий удар прямо в уязвимое место!",
+    "Вот это бросок! Даже за ширмой почувствовал ударную волну.",
+    "Чистый крит! Монстр явно не подписывался на такой приём.",
+    "Идеальная грань! Запишем это в летопись кампании."
+  ],
+  combo: [
+    "Красивая комбинация! Кости сами складываются в узор.",
+    "Похоже, у тебя сегодня рука шулера — отличное комбо!",
+    "Резонанс граней! Монстр пошатнулся от такого залпа."
+  ],
+  lightning: [
+    "Сфера Маны переполнена — небесная молния бьёт прямо по арене!",
+    "Гром среди подземелья! Отличный заряд Рунного круга."
+  ],
+  titanCrush: [
+    "Тяжёлый металл решает! Звон столкновения сотряс весь стол.",
+    "Ударная волна! Противник едва устоял на ногах."
+  ],
+  bossEnter: {
+    5:  "Из пролома выползает Король Крыс в кривой медной короне! Одолей его за 6 бросков, иначе придётся отступить в погреб.",
+    10: "Тяжёлые шаги эхом бьют по склепу: Костяной Рыцарь поднимает щит! 6 бросков до его сокрушительного удара.",
+    15: "Горн вспыхивает добела — Кузнечный Колосс проснулся! Пробей его кованую броню за 6 бросков.",
+    20: "Золотая гора приходит в движение. Алый Дракон расправляет крылья! У тебя 7 бросков до его огненного дыхания.",
+    25: "Архимаг-Хранитель захлопывает фолиант: «Как ты вообще добрался сюда?» 7 бросков, чтобы разбить его барьер!",
+    30: "Сам Архитектор Граней выходит из-за моей ширмы. Реальность трещит — покажи всё, чему научился!"
   },
-  {
-    id: "shard_gold",
-    name: "Алхимия Веков",
-    desc: (lvl) => `Постоянное золото ×${(1 + lvl * 0.75).toFixed(2).replace(/\.?0+$/, "")} → ×${(1 + (lvl + 1) * 0.75).toFixed(2).replace(/\.?0+$/, "")}`,
-    maxLvl: 10,
-    baseCost: 1,
-    costMul: 2.0
+  bossRetreat: [
+    "Босс отбросил тебя назад! Всё золото цело — зайди в Кузницу или прокачай Таланты и жми «К Боссу», когда будешь готов.",
+    "Тактическое отступление! Золото при тебе. Подкуй кости или возьми пару талантов и возвращайся за реваншем.",
+    "Неплохая разведка боем! Пока зализываешь раны на прошлом этаже — потрать золото и ударь по боссу вдвое сильнее."
+  ],
+  bossWin: {
+    5:  "Король Крыс повержен! За его троном зияет древний спуск в Забытые Катакомбы.",
+    10: "Костяной Рыцарь рассыпается прахом! Путь вниз, к жару старой гномьей Кузни, открыт.",
+    15: "Колосс рухнул! Осколки магии открыли «Новую Хронику» — теперь ты можешь перерождаться и ломать предел граней!",
+    20: "Алый Дракон пал! Под горой его золота пульсирует портал в Перевёрнутую Башню.",
+    25: "Архимаг повержен! Стены мира истончились... ты буквально видишь край моего стола Мастера.",
+    30: "НЕВЕРОЯТНО! Архитектор Граней пал. Кампания пройдена, но за ширмой открыта Бесконечность!"
   },
-  {
-    id: "unlock_hyper",
-    name: "Ключ Старших Измерений",
-    desc: (lvl) => (lvl === 0 ? "Открывает эволюцию d20 → 4D Тессеракт и 5D Сингулярность!" : "Старшие измерения открыты!"),
-    maxLvl: 1,
-    baseCost: 2,
-    costMul: 1
-  }
-];
+  materialForge: {
+    bronze:   "Бронза! Чувствуешь этот глухой тяжёлый стук? Такой костью можно расталкивать всё на столе.",
+    ruby:     "Настоящий кровавый рубин! Теперь твои криты будут по-настоящему болезненными.",
+    obsidian: "Обсидиан с золотыми жилами... Массивный камень, который крошит даже броню боссов.",
+    aether:   "Звёздный Эфир! Эта кость вообще не признаёт границ и всегда заряжает Рунный круг."
+  },
+  hyperForge: {
+    d36: "Стоп... ЧЕТЫРЁХМЕРНЫЙ ТЕССЕРАКТ?! У меня в правилах вообще нет таблицы для 4D-кубиков!",
+    d64: "Пять измерений... Сингулярность прямо на моём сукне. Похоже, теперь здесь Мастер — ты."
+  },
+  chronicleStart: [
+    "Новая Хроника началась! Хм... у меня стойкое дежавю — мы уже заходили в эту таверну, верно?",
+    "Новый виток Хроники! Кости помнят прошлую мощь, а теперь в Кузнице открыты запретные грани."
+  ]
+};
 
-export function getAscendCost(upg, lvl) {
-  return Math.max(1, Math.round(upg.baseCost * Math.pow(upg.costMul, lvl)));
+export function pickRandom(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
 }
