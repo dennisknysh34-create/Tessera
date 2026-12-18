@@ -26,7 +26,7 @@ async def cmd_start(message: Message):
             ]
         ]
     )
-    await message.answer("Каркас готов. Нажми кнопку ниже:", reply_markup=kb)
+    await message.answer("Игра готова. Нажми кнопку ниже:", reply_markup=kb)
 
 
 async def main():
