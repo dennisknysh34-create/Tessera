@@ -1,38 +1,77 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
+import { DICE_TYPES, DICE_META, MATERIAL_META } from "./content.js?v=5";
 
-export const DICE_TYPES = ["d4", "d6", "d8", "d10", "d12", "d20"];
+export { DICE_TYPES };
+export const MATERIALS = MATERIAL_META;
 
-export const MATERIALS = {
+// Реальные физические профили веса, отскока, трения и импульса для каждого материала
+export const PHYSICS_PROFILES = {
   wood: {
-    name: "Дуб",
-    swatch: "#6b4423",
-    ink: "#f6ebd0",
-    inkStroke: "#140802",
-    sparkColor: 0xf4c873
+    mass: 0.72,
+    restitution: 0.50,
+    friction: 0.30,
+    linearDamping: 0.10,
+    angularDamping: 0.12,
+    throwSpeedMul: 1.24,
+    throwLiftMul: 1.26,
+    spinMul: 1.34,
+    thudWeight: 0.18,
+    buoyancy: 0
   },
   bronze: {
-    name: "Бронза",
-    swatch: "#c79248",
-    ink: "#fff5d4",
-    inkStroke: "#241305",
-    sparkColor: 0xffd27a
+    mass: 5.2,
+    restitution: 0.14,
+    friction: 0.52,
+    linearDamping: 0.24,
+    angularDamping: 0.28,
+    throwSpeedMul: 0.72,
+    throwLiftMul: 0.62,
+    spinMul: 0.66,
+    thudWeight: 1.0,
+    buoyancy: 0
   },
   ruby: {
-    name: "Рубин",
-    swatch: "#d4143e",
-    ink: "#fff3cc",
-    inkStroke: "#260208",
-    sparkColor: 0xff547c
+    mass: 2.35,
+    restitution: 0.36,
+    friction: 0.28,
+    linearDamping: 0.15,
+    angularDamping: 0.16,
+    throwSpeedMul: 0.96,
+    throwLiftMul: 0.92,
+    spinMul: 1.02,
+    thudWeight: 0.52,
+    buoyancy: 0
   },
   obsidian: {
-    name: "Обсидиан",
-    swatch: "#1b1b26",
-    ink: "#ffd86e",
-    inkStroke: "#040407",
-    sparkColor: 0xffb845
+    mass: 3.55,
+    restitution: 0.21,
+    friction: 0.42,
+    linearDamping: 0.19,
+    angularDamping: 0.22,
+    throwSpeedMul: 0.84,
+    throwLiftMul: 0.78,
+    spinMul: 0.84,
+    thudWeight: 0.82,
+    buoyancy: 0
+  },
+  aether: {
+    mass: 0.50,
+    restitution: 0.64,
+    friction: 0.18,
+    linearDamping: 0.06,
+    angularDamping: 0.08,
+    throwSpeedMul: 1.30,
+    throwLiftMul: 1.36,
+    spinMul: 1.45,
+    thudWeight: 0.14,
+    buoyancy: 13.5
   }
 };
+
+export function getPhysicsProfile(matKey) {
+  return PHYSICS_PROFILES[matKey] || PHYSICS_PROFILES.wood;
+}
 
 let maxAnisotropy = 4;
 export function setMaxAnisotropy(val) {
@@ -45,34 +84,236 @@ const d4TexCache = new Map();
 const decalMatCache = new Map();
 const polyDataCache = new Map();
 
-let rubyCoreMat = null;
-let rubyFacetMat = null;
+// Общий uniform времени для анимированных шейдеров (Рубин, Эфир, 5D Сингулярность)
+export const sharedShaderUniforms = {
+  uTime: { value: 0 }
+};
 
-function getRubyInnerMaterials() {
-  if (!rubyCoreMat) {
-    rubyCoreMat = new THREE.MeshStandardMaterial({
-      color: 0xff1648,
-      emissive: 0xff1a4b,
-      emissiveIntensity: 2.35,
-      roughness: 0.2,
-      metalness: 0.25,
-      flatShading: true
-    });
-  }
-  if (!rubyFacetMat) {
-    rubyFacetMat = new THREE.MeshStandardMaterial({
-      color: 0xff3b68,
-      emissive: 0x6b021a,
-      emissiveIntensity: 0.75,
-      roughness: 0.06,
-      metalness: 0.95,
-      envMapIntensity: 2.4,
-      flatShading: true,
+let rubyGemShaderMat = null;
+let aetherShaderMat = null;
+let singularityCoreMat = null;
+let crystalShellMat = null;
+let goldWireMat = null;
+let tesseractLineMat = null;
+let hyper5DLineMat = null;
+
+function getRubyGemShaderMaterial() {
+  if (rubyGemShaderMat) return rubyGemShaderMat;
+  rubyGemShaderMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: sharedShaderUniforms.uTime
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
+      void main() {
+        vLocalPos = position;
+        vLocalNormal = normalize(normal);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      varying vec3 vLocalNormal;
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+
+        // Преломлённый луч внутри кристалла корунда (IOR 1.77)
+        vec3 R = refract(-V, N, 0.565);
+        vec3 localR = normalize(vLocalNormal * 0.45 + R * 0.85);
+
+        // Острые внутренние грани павильона самоцвета (контраст тёмного вина и алого огня)
+        float f1 = abs(dot(localR, normalize(vec3(0.81, 0.58, 0.12))));
+        float f2 = abs(dot(localR, normalize(vec3(-0.62, 0.48, 0.62))));
+        float f3 = abs(dot(localR, normalize(vec3(0.22, -0.78, 0.58))));
+        float f4 = abs(dot(localR, normalize(vec3(-0.35, -0.42, -0.84))));
+
+        float fire1 = pow(max(f1, f2), 7.0);
+        float fire2 = pow(max(f3, f4), 10.0);
+        float deepCut = smoothstep(0.32, 0.92, f1 * f3 + f2 * f4);
+
+        // Внутренние искры-вспышки при вращении кристалла
+        vec3 glintDir = normalize(vec3(0.45, 0.82, 0.35));
+        vec3 H1 = normalize(glintDir + V);
+        float spec1 = pow(max(dot(N, H1), 0.0), 96.0);
+
+        vec3 glintDir2 = normalize(vec3(-0.6, 0.65, -0.45));
+        vec3 H2 = normalize(glintDir2 + V);
+        float spec2 = pow(max(dot(N, H2), 0.0), 64.0);
+
+        float sparkle = pow(abs(sin(dot(vLocalPos, vec3(19.0, 23.0, 17.0)) + dot(V, vLocalNormal) * 6.5)), 22.0);
+
+        // Базовое глубокое поглощение (тёмный оксблад -> яркий рубин -> HDR-вспышка)
+        vec3 abyss = vec3(0.07, 0.004, 0.018);
+        vec3 blood = vec3(0.68, 0.015, 0.11);
+        vec3 crimsonFire = vec3(1.55, 0.07, 0.28);
+        vec3 pinkGlint = vec3(2.4, 1.05, 1.35);
+
+        vec3 col = mix(abyss, blood, deepCut * 0.85 + 0.15);
+        col += crimsonFire * (fire1 * 0.72 + fire2 * 1.15);
+        col += pinkGlint * (sparkle * 0.65 + spec1 * 1.45 + spec2 * 0.75);
+
+        // Острый хрустальный френель по граням
+        float fres = pow(1.0 - ndotv, 3.0);
+        col += vec3(1.25, 0.35, 0.55) * fres * 0.75;
+
+        // Лёгкая живая пульсация сердцевины
+        float pulse = 0.94 + 0.06 * sin(uTime * 2.2);
+        gl_FragColor = vec4(col * pulse, 1.0);
+      }
+    `
+  });
+  return rubyGemShaderMat;
+}
+
+function getAetherShaderMaterial() {
+  if (aetherShaderMat) return aetherShaderMat;
+  aetherShaderMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: sharedShaderUniforms.uTime
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fres = pow(1.0 - ndotv, 2.3);
+
+        float wave = sin(vLocalPos.x * 7.0 + uTime * 2.1) * cos(vLocalPos.y * 7.0 - uTime * 1.7) * sin(vLocalPos.z * 7.0 + uTime * 1.3);
+        vec3 deep = vec3(0.06, 0.10, 0.24);
+        vec3 cyan = vec3(0.25, 1.15, 1.65);
+        vec3 violet = vec3(0.95, 0.35, 1.45);
+        vec3 gold = vec3(1.6, 1.35, 0.65);
+
+        vec3 irid = mix(cyan, violet, 0.5 + 0.5 * sin(ndotv * 5.0 + uTime * 1.4 + wave));
+        vec3 col = mix(deep, irid, 0.42 + fres * 0.78);
+        col += gold * pow(max(0.0, wave), 4.0) * 0.75;
+
+        vec3 L = normalize(vec3(0.4, 0.9, 0.4));
+        float spec = pow(max(dot(N, normalize(L + V)), 0.0), 48.0);
+        col += vec3(1.6, 1.9, 2.2) * spec * 0.75;
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  return aetherShaderMat;
+}
+
+function getSingularityCoreMaterial() {
+  if (singularityCoreMat) return singularityCoreMat;
+  singularityCoreMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: sharedShaderUniforms.uTime
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float rim = pow(1.0 - ndotv, 2.0);
+        float swirl = 0.5 + 0.5 * sin(length(vLocalPos.xy) * 14.0 - uTime * 3.8 + atan(vLocalPos.y, vLocalPos.x) * 3.0);
+
+        vec3 voidCol = vec3(0.04, 0.01, 0.09);
+        vec3 plasma = mix(vec3(0.95, 0.25, 1.65), vec3(0.25, 1.25, 1.85), swirl);
+        vec3 goldHalo = vec3(2.2, 1.65, 0.65);
+
+        vec3 col = mix(voidCol, plasma, rim * 0.95 + swirl * 0.35);
+        col += goldHalo * pow(rim, 3.0) * 1.25;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  return singularityCoreMat;
+}
+
+function getHigherDimSharedMaterials() {
+  if (!crystalShellMat) {
+    crystalShellMat = new THREE.MeshPhysicalMaterial({
+      color: 0x161228,
+      emissive: 0x140d2e,
+      emissiveIntensity: 0.35,
+      roughness: 0.04,
+      metalness: 0.15,
       transparent: true,
-      opacity: 0.55
+      opacity: 0.32,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.2,
+      depthWrite: false
     });
   }
-  return { rubyCoreMat, rubyFacetMat };
+  if (!goldWireMat) {
+    goldWireMat = new THREE.MeshStandardMaterial({
+      color: 0xffd56e,
+      emissive: 0xffb338,
+      emissiveIntensity: 1.45,
+      roughness: 0.2,
+      metalness: 0.95
+    });
+  }
+  if (!tesseractLineMat) {
+    tesseractLineMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(1.4, 2.2, 2.6),
+      toneMapped: false,
+      transparent: true,
+      opacity: 0.96
+    });
+  }
+  if (!hyper5DLineMat) {
+    hyper5DLineMat = new THREE.LineBasicMaterial({
+      color: new THREE.Color(2.4, 1.3, 2.6),
+      toneMapped: false,
+      transparent: true,
+      opacity: 0.95
+    });
+  }
+  return { crystalShellMat, goldWireMat, tesseractLineMat, hyper5DLineMat };
 }
 
 function heightCanvasToNormalTexture(heightCanvas, strength = 2.6) {
@@ -211,8 +452,8 @@ function buildProceduralMaps(matKey) {
 
       hctx.fillStyle = dimple ? "rgba(75,75,75,0.32)" : "rgba(175,175,175,0.26)";
       hctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+      hctx.arc(x, y, r, 0, Math.PI * 2);
+      hctx.fill();
 
       rctx.fillStyle = dimple ? "rgba(118,118,118,0.34)" : "rgba(42,42,42,0.34)";
       rctx.beginPath();
@@ -300,23 +541,6 @@ function buildProceduralMaps(matKey) {
     emissiveMap = new THREE.CanvasTexture(emCanvas);
     emissiveMap.colorSpace = THREE.SRGBColorSpace;
     emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
-  } else if (matKey === "ruby") {
-    normalStrength = 0.7;
-    rctx.fillStyle = "#0a0a0a";
-    rctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, size, size);
-
-    for (let i = 0; i < 40; i++) {
-      hctx.strokeStyle = i % 2 === 0 ? "rgba(155,155,155,0.22)" : "rgba(105,105,105,0.22)";
-      hctx.lineWidth = 1.5;
-      hctx.beginPath();
-      const x = Math.random() * size;
-      const y = Math.random() * size;
-      hctx.moveTo(x, y);
-      hctx.lineTo(x + (Math.random() - 0.5) * 70, y + (Math.random() - 0.5) * 70);
-      hctx.stroke();
-    }
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);
@@ -337,28 +561,22 @@ export function getDieMaterial(matKey) {
 
   let mat;
   if (matKey === "ruby") {
-    const { normalMap } = buildProceduralMaps("ruby");
+    // Внешняя прозрачная гранёная хрустальная оболочка поверх шейдерного огня самоцвета
     mat = new THREE.MeshPhysicalMaterial({
-      color: 0xd90b38,
-      emissive: 0x38020f,
-      emissiveIntensity: 0.4,
-      normalMap,
-      normalScale: new THREE.Vector2(0.14, 0.14),
-      roughness: 0.035,
-      metalness: 0.02,
-      transmission: 0.74,
-      thickness: 1.8,
-      ior: 1.77,
-      attenuationColor: new THREE.Color(0x9e0026),
-      attenuationDistance: 0.85,
+      color: 0xffc8d8,
+      roughness: 0.02,
+      metalness: 0.14,
+      transparent: true,
+      opacity: 0.28,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.015,
-      iridescence: 0.28,
-      iridescenceIOR: 1.5,
+      clearcoatRoughness: 0.01,
       specularIntensity: 1.0,
-      specularColor: new THREE.Color(0xffd6e0),
-      envMapIntensity: 1.7
+      specularColor: new THREE.Color(0xffffff),
+      envMapIntensity: 2.9,
+      depthWrite: false
     });
+  } else if (matKey === "aether") {
+    mat = getAetherShaderMaterial();
   } else if (matKey === "obsidian") {
     const { map, normalMap, roughnessMap, emissiveMap } = buildProceduralMaps("obsidian");
     mat = new THREE.MeshPhysicalMaterial({
@@ -427,7 +645,7 @@ function getNumberTexture(value, matKey, maxVal, isTriangle = false) {
   const key = `n_${value}_${matKey}_${maxVal}_${isTriangle ? 1 : 0}`;
   if (numberTexCache.has(key)) return numberTexCache.get(key);
 
-  const cfg = MATERIALS[matKey] || MATERIALS.wood;
+  const cfg = MATERIAL_META[matKey] || MATERIAL_META.wood;
   const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -485,7 +703,7 @@ function getD4FaceTexture(vals, matKey) {
   const key = `d4_${vals.join("_")}_${matKey}`;
   if (d4TexCache.has(key)) return d4TexCache.get(key);
 
-  const cfg = MATERIALS[matKey] || MATERIALS.wood;
+  const cfg = MATERIAL_META[matKey] || MATERIAL_META.wood;
   const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -696,8 +914,97 @@ function buildBeveledGeometry(vertices, faces, bevelRatio) {
   return geom;
 }
 
+// 4D Гиперкуб (16 вершин, 32 ребра) для Тессеракта (d36) и орбит 5D (d64)
+const HYPERCUBE_VERTS_4D = [];
+for (let i = 0; i < 16; i++) {
+  HYPERCUBE_VERTS_4D.push([
+    i & 1 ? 1 : -1,
+    i & 2 ? 1 : -1,
+    i & 4 ? 1 : -1,
+    i & 8 ? 1 : -1
+  ]);
+}
+const HYPERCUBE_EDGES_4D = [];
+for (let i = 0; i < 16; i++) {
+  for (let b = 0; b < 4; b++) {
+    const j = i ^ (1 << b);
+    if (j > i) HYPERCUBE_EDGES_4D.push([i, j]);
+  }
+}
+
+function projectHypercubeIntoBuffer(posAttr, aXW, aYW, aZW, scale = 0.42) {
+  const cXW = Math.cos(aXW), sXW = Math.sin(aXW);
+  const cYW = Math.cos(aYW), sYW = Math.sin(aYW);
+  const cZW = Math.cos(aZW), sZW = Math.sin(aZW);
+
+  const proj = new Array(16);
+  for (let i = 0; i < 16; i++) {
+    let [x, y, z, w] = HYPERCUBE_VERTS_4D[i];
+
+    // Поворот в плоскости XW
+    const x1 = x * cXW - w * sXW;
+    const w1 = x * sXW + w * cXW;
+    x = x1; w = w1;
+
+    // Поворот в плоскости YW
+    const y1 = y * cYW - w * sYW;
+    const w2 = y * sYW + w * cYW;
+    y = y1; w = w2;
+
+    // Поворот в плоскости ZW
+    const z1 = z * cZW - w * sZW;
+    const w3 = z * sZW + w * cZW;
+    z = z1; w = w3;
+
+    const p = scale / (2.35 - w * 0.65);
+    proj[i] = [x * p, y * p, z * p];
+  }
+
+  let ptr = 0;
+  const arr = posAttr.array;
+  for (let e = 0; e < HYPERCUBE_EDGES_4D.length; e++) {
+    const [a, b] = HYPERCUBE_EDGES_4D[e];
+    const pa = proj[a];
+    const pb = proj[b];
+    arr[ptr++] = pa[0]; arr[ptr++] = pa[1]; arr[ptr++] = pa[2];
+    arr[ptr++] = pb[0]; arr[ptr++] = pb[1]; arr[ptr++] = pb[2];
+  }
+  posAttr.needsUpdate = true;
+}
+
 function createPolyhedronData(type) {
   if (polyDataCache.has(type)) return polyDataCache.get(type);
+
+  // Старшие измерения (4D Тессеракт и 5D Сингулярность)
+  if (type === "d36") {
+    const d6 = createPolyhedronData("d6");
+    const data = {
+      type: "d36",
+      maxVal: 36,
+      dim: 4,
+      geometry: d6.geometry,
+      cannonShape: new CANNON.Box(new CANNON.Vec3(0.49, 0.49, 0.49)),
+      faceInfos: d6.faceInfos,
+      vertices: d6.vertices
+    };
+    polyDataCache.set("d36", data);
+    return data;
+  }
+
+  if (type === "d64") {
+    const d20 = createPolyhedronData("d20");
+    const data = {
+      type: "d64",
+      maxVal: 64,
+      dim: 5,
+      geometry: d20.geometry,
+      cannonShape: d20.cannonShape,
+      faceInfos: d20.faceInfos,
+      vertices: d20.vertices
+    };
+    polyDataCache.set("d64", data);
+    return data;
+  }
 
   const phi = (1 + Math.sqrt(5)) / 2;
   const invPhi = 1 / phi;
@@ -708,7 +1015,7 @@ function createPolyhedronData(type) {
   let bevelRatio = 0.085;
   let decalSize = 0.5;
   let isTriangle = false;
-  const maxVal = parseInt(type.slice(1), 10);
+  const maxVal = DICE_META[type] ? DICE_META[type].max : parseInt(type.slice(1), 10);
 
   if (type === "d4") {
     const R = 0.74;
@@ -968,6 +1275,7 @@ function createPolyhedronData(type) {
   const data = {
     type,
     maxVal,
+    dim: 3,
     vertices,
     faces,
     faceInfos,
@@ -983,27 +1291,99 @@ function createPolyhedronData(type) {
 export function createDieVisual(type, matKey) {
   const data = createPolyhedronData(type);
   const group = new THREE.Group();
+  let dynamicMeta = null;
 
-  if (matKey === "ruby") {
-    const { rubyCoreMat: coreMat, rubyFacetMat: facetMat } = getRubyInnerMaterials();
-    const core = new THREE.Mesh(data.geometry, coreMat);
-    core.scale.setScalar(0.44);
-    core.rotation.set(0.4, 0.6, 0.25);
+  // 4D ТЕССЕРАКТ (d36): честная 4D-проекция гиперкуба внутри хрустальной призмы
+  if (type === "d36") {
+    const { crystalShellMat: shellMat, tesseractLineMat: lineMat } = getHigherDimSharedMaterials();
+    const shell = new THREE.Mesh(data.geometry, shellMat);
+    shell.scale.setScalar(1.04);
+    shell.castShadow = true;
+    shell.renderOrder = 2;
+    group.add(shell);
+
+    const linePos = new Float32Array(HYPERCUBE_EDGES_4D.length * 2 * 3);
+    const lineGeom = new THREE.BufferGeometry();
+    lineGeom.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
+    projectHypercubeIntoBuffer(lineGeom.attributes.position, 0.3, 0.5, 0.2, 0.54);
+
+    const lines = new THREE.LineSegments(lineGeom, lineMat);
+    lines.renderOrder = 1;
+    group.add(lines);
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.9, 1.8, 2.4),
+      toneMapped: false
+    });
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), coreMat);
     core.renderOrder = 0;
     group.add(core);
 
-    const pavilion = new THREE.Mesh(data.geometry, facetMat);
-    pavilion.scale.setScalar(0.74);
-    pavilion.rotation.set(-0.28, 0.45, -0.2);
-    pavilion.renderOrder = 0;
-    group.add(pavilion);
+    dynamicMeta = {
+      kind: "4d",
+      lineGeom,
+      core,
+      aXW: Math.random() * 6,
+      aYW: Math.random() * 6,
+      aZW: Math.random() * 6
+    };
+    return { group, data, dynamicMeta };
   }
 
-  const bodyMesh = new THREE.Mesh(data.geometry, getDieMaterial(matKey));
-  bodyMesh.castShadow = true;
-  bodyMesh.receiveShadow = true;
-  bodyMesh.renderOrder = 1;
-  group.add(bodyMesh);
+  // 5D СИНГУЛЯРНОСТЬ (d64): горизонт событий + вращающиеся кольца астролябии + 4D/5D проекция
+  if (type === "d64") {
+    const { goldWireMat: ringMat, hyper5DLineMat: lineMat } = getHigherDimSharedMaterials();
+    const core = new THREE.Mesh(data.geometry, getSingularityCoreMaterial());
+    core.scale.setScalar(0.68);
+    core.castShadow = true;
+    group.add(core);
+
+    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.024, 8, 36), ringMat);
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.63, 0.02, 8, 36), ringMat);
+    ring2.rotation.x = Math.PI / 2;
+    group.add(ring1, ring2);
+
+    const linePos = new Float32Array(HYPERCUBE_EDGES_4D.length * 2 * 3);
+    const lineGeom = new THREE.BufferGeometry();
+    lineGeom.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
+    projectHypercubeIntoBuffer(lineGeom.attributes.position, 0.5, 0.2, 0.7, 0.62);
+    const lines = new THREE.LineSegments(lineGeom, lineMat);
+    group.add(lines);
+
+    dynamicMeta = {
+      kind: "5d",
+      lineGeom,
+      ring1,
+      ring2,
+      core,
+      aXW: Math.random() * 6,
+      aYW: Math.random() * 6,
+      aZW: Math.random() * 6
+    };
+    return { group, data, dynamicMeta };
+  }
+
+  // Обычные 3D многогранники (d4..d20)
+  if (matKey === "ruby") {
+    // Непрозрачное огранённое самоцветное ядро с кастомным GLSL-огнём
+    const innerGem = new THREE.Mesh(data.geometry, getRubyGemShaderMaterial());
+    innerGem.scale.setScalar(0.955);
+    innerGem.castShadow = true;
+    innerGem.receiveShadow = true;
+    innerGem.renderOrder = 0;
+    group.add(innerGem);
+
+    // Внешняя полированная гранёная оболочка для острых белых HDR-бликов на фасках
+    const outerCrystal = new THREE.Mesh(data.geometry, getDieMaterial("ruby"));
+    outerCrystal.renderOrder = 1;
+    group.add(outerCrystal);
+  } else {
+    const bodyMesh = new THREE.Mesh(data.geometry, getDieMaterial(matKey));
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    bodyMesh.renderOrder = 1;
+    group.add(bodyMesh);
+  }
 
   if (type === "d4") {
     data.faceInfos.forEach((fi) => {
@@ -1026,13 +1406,53 @@ export function createDieVisual(type, matKey) {
     });
   }
 
-  return { group, data };
+  return { group, data, dynamicMeta };
+}
+
+export function updateDynamicDie(die, dt, now) {
+  const m = die.dynamicMeta;
+  if (!m) return;
+  const spinBoost = die.body ? Math.min(8, die.body.angularVelocity.length()) : 0;
+  const spd = 0.85 + spinBoost * 0.55;
+  m.aXW += dt * spd * 1.15;
+  m.aYW += dt * spd * 0.78;
+  m.aZW += dt * spd * 0.52;
+
+  if (m.kind === "4d") {
+    projectHypercubeIntoBuffer(m.lineGeom.attributes.position, m.aXW, m.aYW, m.aZW, 0.55);
+    m.core.rotation.set(now * 0.002, now * 0.003, 0);
+    const pulse = 0.9 + 0.2 * Math.sin(now * 0.005);
+    m.core.scale.setScalar(pulse);
+  } else if (m.kind === "5d") {
+    projectHypercubeIntoBuffer(m.lineGeom.attributes.position, m.aXW, m.aYW, m.aZW, 0.64);
+    m.ring1.rotation.z += dt * (1.8 + spinBoost * 0.4);
+    m.ring1.rotation.x += dt * 0.9;
+    m.ring2.rotation.y -= dt * (2.2 + spinBoost * 0.45);
+    m.ring2.rotation.z += dt * 0.7;
+  }
+}
+
+export function disposeDynamicDie(die) {
+  if (die && die.dynamicMeta && die.dynamicMeta.lineGeom) {
+    die.dynamicMeta.lineGeom.dispose();
+  }
 }
 
 const _tmpReadVec = new THREE.Vector3();
-export function readDieValue(die) {
+export function readDieValue(die, rollNonce = 0) {
   const { data, mesh } = die;
   const q = mesh.quaternion;
+
+  // Для 4D и 5D значение равномерно привязано к итоговой 4D-фазе + ориентации броска
+  if (data.type === "d36" || data.type === "d64") {
+    const maxV = data.maxVal;
+    const phase = die.dynamicMeta ? die.dynamicMeta.aXW * 17.3 + die.dynamicMeta.aYW * 31.7 : 0;
+    const h = Math.abs(
+      Math.sin(q.x * 127.1 + q.y * 311.7 + q.z * 74.7 + q.w * 191.3 + phase + rollNonce * 43.1) * 43758.5453
+    );
+    const val = Math.floor((h - Math.floor(h)) * maxV) + 1;
+    return { value: val, maxVal: maxV, alignment: 1.0 };
+  }
 
   if (data.type === "d4") {
     let bestY = -Infinity;

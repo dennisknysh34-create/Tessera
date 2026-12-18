@@ -1,13 +1,21 @@
-const KEY_PROFILE = "dice_run_profile_v1";
-const KEY_ACTIVE = "dice_run_active_v1";
+const KEY_PROFILE = "tessera_profile_v2";
+const KEY_ACTIVE = "tessera_active_v2";
 
 const DEFAULT_PROFILE = {
   bestScore: 0,
   bestRoll: 0,
   bestRound: 0,
   totalRuns: 0,
-  muted: false
+  victories: 0,
+  muted: false,
+  discoveredDice: ["d4", "d6"],
+  discoveredMats: ["wood"],
+  discoveredRelics: []
 };
+
+function mergeUnique(a, b) {
+  return [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
+}
 
 export class StorageManager {
   constructor() {
@@ -75,7 +83,14 @@ export class StorageManager {
   }
 
   loadLocalProfile() {
-    return { ...DEFAULT_PROFILE, ...(this._readLocal(KEY_PROFILE) || {}) };
+    const raw = this._readLocal(KEY_PROFILE) || {};
+    return {
+      ...DEFAULT_PROFILE,
+      ...raw,
+      discoveredDice: mergeUnique(DEFAULT_PROFILE.discoveredDice, raw.discoveredDice),
+      discoveredMats: mergeUnique(DEFAULT_PROFILE.discoveredMats, raw.discoveredMats),
+      discoveredRelics: mergeUnique([], raw.discoveredRelics)
+    };
   }
 
   loadLocalRun() {
@@ -90,14 +105,14 @@ export class StorageManager {
       bestRoll: Math.max(currentProfile.bestRoll || 0, cloudProf.bestRoll || 0),
       bestRound: Math.max(currentProfile.bestRound || 0, cloudProf.bestRound || 0),
       totalRuns: Math.max(currentProfile.totalRuns || 0, cloudProf.totalRuns || 0),
-      muted: typeof currentProfile.muted === "boolean" ? currentProfile.muted : !!cloudProf.muted
+      victories: Math.max(currentProfile.victories || 0, cloudProf.victories || 0),
+      muted: typeof currentProfile.muted === "boolean" ? currentProfile.muted : !!cloudProf.muted,
+      discoveredDice: mergeUnique(currentProfile.discoveredDice, cloudProf.discoveredDice),
+      discoveredMats: mergeUnique(currentProfile.discoveredMats, cloudProf.discoveredMats),
+      discoveredRelics: mergeUnique(currentProfile.discoveredRelics, cloudProf.discoveredRelics)
     };
     this._writeLocal(KEY_PROFILE, merged);
     return merged;
-  }
-
-  async loadCloudRunIfMissing() {
-    return await this._readCloud(KEY_ACTIVE);
   }
 
   saveProfile(profile) {
