@@ -26,7 +26,7 @@ async def cmd_start(message: Message):
             ]
         ]
     )
-    await message.answer("Мастер уже раскладывает карты за ширмой. Открывай Tessera:", reply_markup=kb)
+    await message.answer("Мастер уже перетасовывает заметки за ширмой. Открывай Tessera:", reply_markup=kb)
 
 
 async def main():
