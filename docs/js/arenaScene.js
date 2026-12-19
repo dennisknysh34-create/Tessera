@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { ACTS, MATERIAL_META, MATERIAL_KEYS } from "./content.js?v=9";
+import { ACTS, MATERIAL_META, MATERIAL_KEYS } from "./content.js?v=10";
 import {
   createDieVisual,
   readDieValue,
@@ -9,7 +9,7 @@ import {
   sharedShaderUniforms,
   updateDynamicDie,
   disposeDynamicDie
-} from "./diceFactory.js?v=9";
+} from "./diceFactory.js?v=10";
 
 // Невидимые физические границы каменного пола перед монстром (без деревянного подноса!)
 const ARENA_W = 5.6;

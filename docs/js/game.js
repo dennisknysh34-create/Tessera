@@ -1,7 +1,7 @@
-import { AudioEngine } from "./audio.js?v=9";
-import { StorageManager } from "./storage.js?v=9";
-import { ArenaScene3D } from "./arenaScene.js?v=9";
-import { MonolithicStage2D } from "./stage2d.js?v=9";
+import { AudioEngine } from "./audio.js?v=10";
+import { StorageManager } from "./storage.js?v=10";
+import { ArenaScene3D } from "./arenaScene.js?v=10";
+import { MonolithicStage2D } from "./stage2d.js?v=10";
 import {
   MAX_DICE,
   DICE_TYPES,
@@ -19,7 +19,7 @@ import {
   DM_LINES,
   getActMeta,
   pickNonRepeat
-} from "./content.js?v=9";
+} from "./content.js?v=10";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
@@ -326,7 +326,8 @@ const ui = {
   enemyOverlay: document.getElementById("enemy-overlay"),
   enemyName: document.getElementById("enemy-name"),
   enemyTrait: document.getElementById("enemy-trait"),
-  enemySlots: document.getElementById("enemy-slots"),
+  slotsLeft: document.getElementById("slots-left"),
+  slotsRight: document.getElementById("slots-right"),
   swipeHint: document.getElementById("swipe-hint"),
   toastBox: document.getElementById("toast-box"),
 
@@ -626,7 +627,7 @@ function enterRunScreen() {
   ui.arenaRoot.classList.remove("hub-mode");
   ui.hubHudRow.style.display = "none";
   ui.runHudRow.style.display = "flex";
-  ui.enemyOverlay.style.display = "flex";
+  ui.enemyOverlay.style.display = "block";
   ui.hubPanel.style.display = "none";
   ui.battlePanel.style.display = "flex";
   arena.setVisible(true);
@@ -1723,28 +1724,34 @@ function renderBattleUI() {
     ui.enemyTrait.textContent = mon.trait || "";
 
     const selDie = run.phase === "SOLVE" && selectedHandIdx >= 0 ? run.hand[selectedHandIdx] : null;
-    ui.enemySlots.innerHTML = mon.slots
-      .map((s) => {
-        const valid = !s.done && selDie && canDieHitSlot(selDie, s);
-        let cls = "slot-tile";
-        if (s.done) cls += " done";
-        else {
-          if (s.threat > 0) cls += " threat";
-          if (s.armor) cls += " armored";
-          if (valid) cls += " valid";
-        }
-        const condText = s.done ? "✓" : formatSlotCondition(s);
-        const badges = !s.done
-          ? `${s.armor ? `<span class="s-arm">🛡</span>` : ""}${s.threat > 0 ? `<span class="s-thr">⚔${s.threat}</span>` : ""}`
-          : "";
-        return `
-          <button class="${cls}" data-slot="${s.idx}" ${s.done ? "disabled" : ""}>
-            <div class="s-cond">${condText}</div>
-            ${badges ? `<div class="s-meta">${badges}</div>` : ""}
-          </button>
-        `;
-      })
-      .join("");
+    const renderSlotTile = (s) => {
+      const valid = !s.done && selDie && canDieHitSlot(selDie, s);
+      let cls = "slot-tile";
+      if (s.done) cls += " done";
+      else {
+        if (s.threat > 0) cls += " threat";
+        if (s.armor) cls += " armored";
+        if (valid) cls += " valid";
+      }
+      const condText = s.done ? "✓" : formatSlotCondition(s);
+      const badges = !s.done
+        ? `${s.armor ? `<span class="s-arm">🛡</span>` : ""}${s.threat > 0 ? `<span class="s-thr">⚔${s.threat}</span>` : ""}`
+        : "";
+      return `
+        <button class="${cls}" data-slot="${s.idx}" ${s.done ? "disabled" : ""}>
+          <div class="s-cond">${condText}</div>
+          ${badges ? `<div class="s-meta">${badges}</div>` : ""}
+        </button>
+      `;
+    };
+    const leftHtml = [];
+    const rightHtml = [];
+    mon.slots.forEach((s, i) => {
+      if (i % 2 === 0) leftHtml.push(renderSlotTile(s));
+      else rightHtml.push(renderSlotTile(s));
+    });
+    ui.slotsLeft.innerHTML = leftHtml.join("");
+    ui.slotsRight.innerHTML = rightHtml.join("");
   }
 
   // Нижняя тактическая панель: Фаза броска ИЛИ Фаза решения пазла
@@ -1840,7 +1847,7 @@ ui.retreatHubBtn.addEventListener("click", () => {
   enterHub("retreat");
 });
 
-ui.enemySlots.addEventListener("click", (e) => {
+ui.enemyOverlay.addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-slot]");
   if (!btn || btn.disabled) return;
   audio.unlock();

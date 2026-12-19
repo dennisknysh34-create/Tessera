@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { DICE_TYPES, DICE_META, MATERIAL_META } from "./content.js?v=9";
+import { DICE_TYPES, DICE_META, MATERIAL_META } from "./content.js?v=10";
 
 export { DICE_TYPES };
 export const MATERIALS = MATERIAL_META;
