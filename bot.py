@@ -20,13 +20,13 @@ async def cmd_start(message: Message):
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="🎲 Играть в Tessera",
+                    text="🎲 Открыть Tessera",
                     web_app=WebAppInfo(url=WEBAPP_URL),
                 )
             ]
         ]
     )
-    await message.answer("Мастер уже перетасовывает заметки за ширмой. Открывай Tessera:", reply_markup=kb)
+    await message.answer("Костёр в Заставе уже горит, Мастер раскладывает ширму. Заходи в Tessera:", reply_markup=kb)
 
 
 async def main():
