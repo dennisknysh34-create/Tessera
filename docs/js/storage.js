@@ -1,4 +1,5 @@
-const KEY_SAVE = "tessera_v4_save";
+const KEY_META = "tessera_v5_meta";
+const KEY_RUN = "tessera_v5_run";
 
 export class StorageManager {
   constructor() {
@@ -6,31 +7,23 @@ export class StorageManager {
     this.cloud = tg && tg.CloudStorage ? tg.CloudStorage : null;
   }
 
-  loadLocal() {
+  _readLocal(key) {
     try {
-      const raw = window.localStorage.getItem(KEY_SAVE);
+      const raw = window.localStorage.getItem(key);
       return raw ? JSON.parse(raw) : null;
     } catch (_) {
       return null;
     }
   }
 
-  save(stateObj) {
-    const payload = { ...stateObj, savedAt: Date.now() };
+  _writeLocal(key, obj) {
     try {
-      window.localStorage.setItem(KEY_SAVE, JSON.stringify(payload));
+      if (obj === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, JSON.stringify(obj));
     } catch (_) {}
-    if (this.cloud) {
-      try {
-        const str = JSON.stringify(payload);
-        if (str.length < 3900) {
-          this.cloud.setItem(KEY_SAVE, str, () => {});
-        }
-      } catch (_) {}
-    }
   }
 
-  loadCloud() {
+  _readCloud(key) {
     return new Promise((resolve) => {
       if (!this.cloud) return resolve(null);
       let done = false;
@@ -41,7 +34,7 @@ export class StorageManager {
         }
       }, 1500);
       try {
-        this.cloud.getItem(KEY_SAVE, (err, val) => {
+        this.cloud.getItem(key, (err, val) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
@@ -59,14 +52,45 @@ export class StorageManager {
     });
   }
 
-  clear() {
+  _writeCloud(key, obj) {
+    if (!this.cloud) return;
     try {
-      window.localStorage.removeItem(KEY_SAVE);
+      if (obj === null) {
+        this.cloud.removeItem(key, () => {});
+      } else {
+        const str = JSON.stringify(obj);
+        if (str.length < 3850) {
+          this.cloud.setItem(key, str, () => {});
+        }
+      }
     } catch (_) {}
-    if (this.cloud) {
-      try {
-        this.cloud.removeItem(KEY_SAVE, () => {});
-      } catch (_) {}
-    }
+  }
+
+  loadMetaLocal() {
+    return this._readLocal(KEY_META);
+  }
+
+  saveMeta(meta) {
+    const payload = { ...meta, savedAt: Date.now() };
+    this._writeLocal(KEY_META, payload);
+    this._writeCloud(KEY_META, payload);
+  }
+
+  async loadMetaCloud() {
+    return await this._readCloud(KEY_META);
+  }
+
+  loadRunLocal() {
+    return this._readLocal(KEY_RUN);
+  }
+
+  saveRun(run) {
+    this._writeLocal(KEY_RUN, run);
+    this._writeCloud(KEY_RUN, run);
+  }
+
+  clearRun() {
+    this._writeLocal(KEY_RUN, null);
+    this._writeCloud(KEY_RUN, null);
   }
 }
