@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { ACTS, MATERIAL_META, MATERIAL_KEYS } from "./content.js?v=12";
+import { ACTS, MATERIAL_META, MATERIAL_KEYS } from "./content.js?v=13";
 import {
   createDieVisual,
   readDieValue,
@@ -9,7 +9,7 @@ import {
   sharedShaderUniforms,
   updateDynamicDie,
   disposeDynamicDie
-} from "./diceFactory.js?v=12";
+} from "./diceFactory.js?v=13";
 
 // Невидимые физические границы каменного пола перед монстром (без деревянного подноса!)
 const ARENA_W = 5.6;
@@ -18,14 +18,29 @@ const WALL_H = 3.2;
 export const BASE_RUNE_RADIUS = 1.42;
 
 export class ArenaScene3D {
-  constructor({ container, labelsLayer, audio, canRoll, onSwipeThrow, onRollComplete, onSingleRerollComplete }) {
+  constructor({
+    container,
+    labelsLayer,
+    audio,
+    canRoll,
+    canPickDie,
+    onDiePointerDown,
+    onSwipeThrow,
+    onRollComplete,
+    onSingleRerollComplete
+  }) {
     this.container = container;
     this.labelsLayer = labelsLayer;
     this.audio = audio;
     this.canRoll = canRoll || (() => true);
+    this.canPickDie = canPickDie || (() => false);
+    this.onDiePointerDown = onDiePointerDown || (() => {});
     this.onSwipeThrow = onSwipeThrow || (() => {});
     this.onRollComplete = onRollComplete || (() => {});
     this.onSingleRerollComplete = onSingleRerollComplete || (() => {});
+    this.selectedDieId = null;
+    this.raycaster = new THREE.Raycaster();
+    this._ndc = new THREE.Vector2();
 
     this.diceList = [];
     this.isRolling = false;
@@ -229,6 +244,57 @@ export class ArenaScene3D {
     this.runeMesh.rotation.x = -Math.PI / 2;
     this.runeMesh.position.set(0, 0.012, 0.12);
     this.scene.add(this.runeMesh);
+
+    // 3. Светящееся золотое кольцо выделения под выбранным кубиком (0 FPS в покое!)
+    this.selectRingMat = new THREE.MeshBasicMaterial({
+      map: this._createSelectRingTexture(),
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    this.selectRingMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.58, 1.58),
+      this.selectRingMat
+    );
+    this.selectRingMesh.rotation.x = -Math.PI / 2;
+    this.selectRingMesh.position.set(0, 0.026, 0);
+    this.selectRingMesh.visible = false;
+    this.scene.add(this.selectRingMesh);
+  }
+
+  _createSelectRingTexture() {
+    const size = 256;
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext("2d");
+    const cx = size / 2;
+
+    const glow = ctx.createRadialGradient(cx, cx, 42, cx, cx, 122);
+    glow.addColorStop(0, "rgba(255, 224, 102, 0.0)");
+    glow.addColorStop(0.45, "rgba(255, 214, 74, 0.34)");
+    glow.addColorStop(0.68, "rgba(255, 238, 150, 0.88)");
+    glow.addColorStop(0.82, "rgba(255, 196, 48, 0.28)");
+    glow.addColorStop(1, "rgba(255, 180, 32, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.strokeStyle = "#fff5b8";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(cx, cx, 84, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.72)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cx, 98, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   _initSparks() {
@@ -383,8 +449,16 @@ export class ArenaScene3D {
     this.renderer.domElement.addEventListener("pointerdown", (e) => {
       if (e.isPrimary === false || !this.visible) return;
       this.audio.unlock();
-      if (!this.canRoll()) return;
-      pointerStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+      if (this.canRoll()) {
+        pointerStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+        return;
+      }
+      if (this.canPickDie()) {
+        const hitDieId = this.pickDieAtClientPoint(e.clientX, e.clientY);
+        if (hitDieId !== null) {
+          this.onDiePointerDown(hitDieId, e);
+        }
+      }
     });
 
     this.renderer.domElement.addEventListener("pointerup", (e) => {
@@ -439,6 +513,78 @@ export class ArenaScene3D {
     this.labelsLayer.innerHTML = "";
   }
 
+  pickDieAtClientPoint(clientX, clientY) {
+    if (!this.visible || this.isRolling || this.diceList.length === 0) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+
+    const lx = clientX - rect.left;
+    const ly = clientY - rect.top;
+    this._ndc.set((lx / rect.width) * 2 - 1, -(ly / rect.height) * 2 + 1);
+
+    const activeDice = this.diceList.filter((d) => !d.used && d.mesh.visible);
+    if (activeDice.length === 0) return null;
+
+    // 1. Точный 3D Raycast по самим граням кубика
+    this.raycaster.setFromCamera(this._ndc, this.camera);
+    const hits = this.raycaster.intersectObjects(activeDice.map((d) => d.mesh), true);
+    if (hits.length > 0) {
+      let obj = hits[0].object;
+      while (obj) {
+        const matched = activeDice.find((d) => d.mesh === obj);
+        if (matched) return matched.id;
+        obj = obj.parent;
+      }
+    }
+
+    // 2. Комфортный экранный запас для пальца (учитывает и сам куб, и его цифру над ним)
+    let bestId = null;
+    let bestDist = 48;
+    for (const d of activeDice) {
+      this._projVec.copy(d.mesh.position);
+      this._projVec.project(this.camera);
+      const sx = (this._projVec.x * 0.5 + 0.5) * rect.width;
+      const sy = (-this._projVec.y * 0.5 + 0.5) * rect.height;
+
+      this._projVec.copy(d.mesh.position);
+      this._projVec.y += 0.65;
+      this._projVec.project(this.camera);
+      const bx = Math.max(28, Math.min(rect.width - 28, (this._projVec.x * 0.5 + 0.5) * rect.width));
+      const by = Math.max(18, Math.min(rect.height - 18, (-this._projVec.y * 0.5 + 0.5) * rect.height - 22));
+
+      const dist = Math.min(Math.hypot(lx - sx, ly - sy), Math.hypot(lx - bx, ly - by));
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = d.id;
+      }
+    }
+    return bestId;
+  }
+
+  setSelectedDie(dieId) {
+    this.selectedDieId = dieId;
+    const d = dieId !== null && dieId !== undefined
+      ? this.diceList.find((x) => x.id === dieId && !x.used && x.mesh.visible)
+      : null;
+
+    if (this.selectRingMesh) {
+      if (d && !this.isRolling) {
+        this.selectRingMesh.position.set(d.mesh.position.x, 0.026, d.mesh.position.z);
+        const s = d.type === "d36" ? 1.24 : d.type === "d20" ? 1.12 : 1.0;
+        this.selectRingMesh.scale.set(s, s, 1);
+        this.selectRingMesh.visible = true;
+      } else {
+        this.selectRingMesh.visible = false;
+      }
+    }
+
+    const badges = this.labelsLayer.querySelectorAll(".die-badge");
+    badges.forEach((b) => {
+      b.classList.toggle("selected", dieId !== null && Number(b.dataset.dieId) === dieId);
+    });
+    this.wake();
+  }
+
   pulseRune(amount = 1.0) {
     this.runePulse = Math.max(this.runePulse, amount);
     this.wake();
@@ -461,6 +607,7 @@ export class ArenaScene3D {
   setDicePool(pool) {
     this.wake();
     this.clearBadges();
+    this.setSelectedDie(null);
     this.diceList.forEach((d) => {
       disposeDynamicDie(d);
       this.scene.remove(d.mesh);
@@ -552,6 +699,7 @@ export class ArenaScene3D {
     this.audio.unlock();
     this.audio.playThrow();
     this.clearBadges();
+    this.setSelectedDie(null);
     this.resetAllUsed();
     this.pulseRune(0.85);
     this.rollNonce += 1;
@@ -599,6 +747,7 @@ export class ArenaScene3D {
     if (!d) return false;
     this.wake();
     this.audio.playThrow();
+    this.setSelectedDie(null);
     d.mesh.visible = true;
     d.used = false;
     this.rollNonce += 1;
@@ -618,9 +767,10 @@ export class ArenaScene3D {
     return true;
   }
 
-  showBadges(handDice) {
+  showBadges(handDice, selectedDieId = undefined) {
     this.wake();
     this.clearBadges();
+    if (selectedDieId !== undefined) this.selectedDieId = selectedDieId;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const items = [];
 
@@ -644,13 +794,17 @@ export class ArenaScene3D {
       if (hd.inRune) cls += " rune";
       if (hd.value === hd.maxVal) cls += " crit";
       else if (hd.value === 1) cls += " fumble";
+      if (this.selectedDieId !== null && hd.dieId === this.selectedDieId) cls += " selected";
       badge.className = cls;
+      badge.dataset.dieId = String(hd.dieId);
       badge.style.left = `${x}px`;
       badge.style.top = `${y}px`;
       const runeTag = hd.inRune ? `<span class="rune-tag">✦</span>` : "";
       badge.innerHTML = `${hd.value}${runeTag}`;
       this.labelsLayer.appendChild(badge);
     });
+
+    this.setSelectedDie(this.selectedDieId);
   }
 
   _readDieOutcome(d) {

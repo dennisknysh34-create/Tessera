@@ -1,5 +1,5 @@
-import { getMonsterSpriteLayers } from "./monsterArt.js?v=12";
-import { renderIsoHubCanvas, drawIsoHubLive } from "./hubIso.js?v=12";
+import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
+import { renderIsoHubCanvas, drawIsoHubLive } from "./hubIso.js?v=13";
 
 function mulberry32(seed) {
   let a = seed >>> 0;

@@ -1,7 +1,7 @@
-import { AudioEngine } from "./audio.js?v=12";
-import { StorageManager } from "./storage.js?v=12";
-import { ArenaScene3D } from "./arenaScene.js?v=12";
-import { MonolithicStage2D } from "./stage2d.js?v=12";
+import { AudioEngine } from "./audio.js?v=13";
+import { StorageManager } from "./storage.js?v=13";
+import { ArenaScene3D } from "./arenaScene.js?v=13";
+import { MonolithicStage2D } from "./stage2d.js?v=13";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -29,7 +29,7 @@ import {
   DM_LINES,
   getActMeta,
   pickNonRepeat
-} from "./content.js?v=12";
+} from "./content.js?v=13";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
@@ -382,7 +382,19 @@ const storage = new StorageManager();
 let meta = normalizeMeta(storage.loadMetaLocal());
 audio.setAudioState({ sfxMuted: meta.sfxMuted, musicMuted: meta.musicMuted });
 
-let run = storage.loadRunLocal();
+function normalizeRun(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    actEventsCount: 0,
+    actCampsCount: 0,
+    lastRoomKind: "mob",
+    seenEventIds: [],
+    ...raw,
+    seenEventIds: Array.isArray(raw.seenEventIds) ? [...raw.seenEventIds] : []
+  };
+}
+
+let run = normalizeRun(storage.loadRunLocal());
 let screenMode = "hub"; // "hub" | "run"
 let hubTab = "build";   // "build" | "altar" | "classes" | "seals"
 let selectedHandIdx = -1;
@@ -463,6 +475,10 @@ const ui = {
   codexList: document.getElementById("codex-list"),
   codexClose: document.getElementById("codex-close"),
 
+  dragSvg: document.getElementById("drag-svg"),
+  dragLine: document.getElementById("drag-line"),
+  dragGhost: document.getElementById("drag-ghost"),
+
   helpModal: document.getElementById("help-modal"),
   helpClose: document.getElementById("help-close")
 };
@@ -481,6 +497,8 @@ const arena = new ArenaScene3D({
   labelsLayer: ui.labelsLayer,
   audio,
   canRoll: () => screenMode === "run" && run && run.phase === "NEED_ROLL" && !ui.choiceModal.classList.contains("open"),
+  canPickDie: () => screenMode === "run" && run && run.phase === "SOLVE" && !ui.choiceModal.classList.contains("open"),
+  onDiePointerDown: (dieId, ev) => handleArenaDiePointerDown(dieId, ev),
   onSwipeThrow: (nx, ny, spd) => triggerBattleRoll(nx, ny, spd),
   onRollComplete: (outcomes) => handleBattleRollComplete(outcomes),
   onSingleRerollComplete: (outcome) => handleSingleRerollComplete(outcome)
@@ -837,6 +855,10 @@ function startNewRun() {
     seals: activeSeals,
     act: 1,
     room: 1, // 1..5 обычные/развилки, 6 = Босс Акта
+    actEventsCount: 0,
+    actCampsCount: 0,
+    lastRoomKind: "mob",
+    seenEventIds: [],
     hp: maxHp,
     maxHp,
     shield: 0,
@@ -901,7 +923,7 @@ function resumeSavedRun() {
       if (!h.isPhantom && h.used) arena.markDieUsed(h.dieId, true);
     });
     selectFirstUnusedDie();
-    arena.showBadges(run.hand);
+    arena.showBadges(run.hand, getSelectedPhysicalDieId());
   } else if (run.phase === "REWARD") {
     openRewardModal(run.enemy && run.enemy.isBoss, run.enemy && run.enemy.isElite);
   } else if (run.phase === "FORK") {
@@ -997,12 +1019,38 @@ function enterBattleRoom(roomKind = "mob", isActStart = false) {
 // =========================================================================
 // 8. БОЕВАЯ ФАЗА: БРОСОК, БАЗОВЫЕ + СПЕЦНАВЫКИ, СЛОТЫ И АТАКИ, ХОД ВРАГА
 // =========================================================================
+function getSelectedPhysicalDieId() {
+  if (!run || !Array.isArray(run.hand) || selectedHandIdx < 0) return null;
+  const d = run.hand[selectedHandIdx];
+  return d && !d.used && !d.isPhantom ? d.dieId : null;
+}
+
+function syncArenaSelection() {
+  if (run && run.phase === "SOLVE") {
+    arena.setSelectedDie(getSelectedPhysicalDieId());
+  } else {
+    arena.setSelectedDie(null);
+  }
+}
+
 function selectFirstUnusedDie() {
   if (!run || !Array.isArray(run.hand)) {
     selectedHandIdx = -1;
+    arena.setSelectedDie(null);
     return;
   }
   selectedHandIdx = run.hand.findIndex((d) => !d.used);
+  syncArenaSelection();
+}
+
+function selectHandDie(idx, withHaptic = true) {
+  if (!run || run.phase !== "SOLVE" || !Array.isArray(run.hand)) return;
+  const d = run.hand[idx];
+  if (!d || d.used) return;
+  selectedHandIdx = idx;
+  if (withHaptic) audio.haptic("light");
+  syncArenaSelection();
+  renderBattleUI();
 }
 
 function getEffectiveSkillCost(skillId) {
@@ -1027,6 +1075,7 @@ function triggerBattleRoll(dirX, dirZ, power) {
   dm.onAction();
   ui.swipeHint.style.display = "none";
 
+  endDieDragUI();
   run.phase = "ROLLING";
   run.hand = [];
   selectedHandIdx = -1;
@@ -1128,7 +1177,7 @@ function handleBattleRollComplete(outcomes) {
   run.phase = "SOLVE";
   selectFirstUnusedDie();
 
-  arena.showBadges(run.hand);
+  arena.showBadges(run.hand, getSelectedPhysicalDieId());
   if (ones >= 2 && run.focus === 0) {
     dm.sayFromPool(DM_LINES.rolledOnesNoFocus, "mock", false);
   }
@@ -1148,7 +1197,7 @@ function handleSingleRerollComplete(outcome) {
     target.flippedFromOne = false;
   }
   run.phase = "SOLVE";
-  arena.showBadges(run.hand);
+  arena.showBadges(run.hand, getSelectedPhysicalDieId());
   storage.saveRun(run);
   renderBattleUI();
 }
@@ -1284,7 +1333,7 @@ function useSkill(skillId) {
     }
   }
 
-  arena.showBadges(run.hand);
+  arena.showBadges(run.hand, getSelectedPhysicalDieId());
   storage.saveRun(run);
   renderBattleUI();
 }
@@ -1413,7 +1462,7 @@ function applyDieToTarget(targetType, targetIdx) {
   }
 
   selectFirstUnusedDie();
-  arena.showBadges(run.hand);
+  arena.showBadges(run.hand, getSelectedPhysicalDieId());
 
   // Проверка закрытия всех постоянных слотов врага!
   if (run.enemy.slots.every((s) => s.done)) {
@@ -1493,7 +1542,7 @@ function sendSelectedDieToShield() {
   audio.playShield();
   showToast(`🛡 Щит усилен на +${power}! (лимит 1 кость/ход)`);
   selectFirstUnusedDie();
-  arena.showBadges(run.hand);
+  arena.showBadges(run.hand, getSelectedPhysicalDieId());
   storage.saveRun(run);
   renderBattleUI();
 }
@@ -1869,6 +1918,9 @@ function proceedAfterRoom() {
   if (run.room >= ROOMS_PER_ACT) {
     run.act += 1;
     run.room = 1;
+    run.actEventsCount = 0;
+    run.actCampsCount = 0;
+    run.lastRoomKind = "mob";
     if (run.act > (meta.bestAct || 1)) {
       meta.bestAct = run.act;
       storage.saveMeta(meta);
@@ -1879,6 +1931,7 @@ function proceedAfterRoom() {
 
   run.room += 1;
   if (run.room >= ROOMS_PER_ACT) {
+    run.lastRoomKind = "boss";
     enterBattleRoom("boss", false);
     return;
   }
@@ -1893,22 +1946,45 @@ function openRoomForkModal() {
   ui.choiceTitle.textContent = "Куда идём дальше?";
   ui.choiceSub.textContent = run.room === ROOMS_PER_ACT - 1 ? "За следующей дверью ждёт Босс Акта!" : "Выбери следующую дверь";
 
-  const roomPool = [
-    { kind: "mob",   tag: "БОЙ",     title: "⚔ Обычная стычка",   desc: "Золото, Камень Руин и выбор награды.", accent: "#e2b258" },
-    { kind: "elite", tag: "РИСК",    title: "💀 Элитный враг",    desc: "Сложный бой, но падают Осколки ✦ и редкие награды!", accent: "#f87171" },
-    { kind: "camp",  tag: "ПРИВАЛ",  title: "🔥 Костёр и Кузня",  desc: "Восстановить ХП или перековать кость за золото.", accent: "#6ee7b7" },
-    { kind: "event", tag: "ЗАГАДКА", title: "❓ Встреча Мастера", desc: "Короткое D&D-событие с выбором.", accent: "#c084fc" }
-  ];
+  const R_MOB   = { kind: "mob",   tag: "БОЙ",     title: "⚔ Обычная стычка",   desc: "Золото, Камень Руин и выбор награды.", accent: "#e2b258" };
+  const R_ELITE = { kind: "elite", tag: "РИСК",    title: "💀 Элитный враг",    desc: "Сложный бой, но падают Осколки ✦ и редкие награды!", accent: "#f87171" };
+  const R_CAMP  = { kind: "camp",  tag: "ПРИВАЛ",  title: "🔥 Костёр и Кузня",  desc: "Восстановить ХП или перековать кость за золото.", accent: "#6ee7b7" };
+  const R_EVENT = { kind: "event", tag: "ЗАГАДКА", title: "❓ Встреча Мастера", desc: "Короткое D&D-событие с выбором.", accent: "#c084fc" };
 
   const count = (meta.buildings.tower || 0) >= 2 ? 3 : 2;
+  const isPreBoss = run.room === ROOMS_PER_ACT - 1;
+  const lastNonCombat = run.lastRoomKind === "event" || run.lastRoomKind === "camp";
+  const canEvent = (run.actEventsCount || 0) < 1 && !lastNonCombat;
+  const canCamp = (run.actCampsCount || 0) < 1 && (!lastNonCombat || isPreBoss);
+
   const picks = [];
-  if (run.room === ROOMS_PER_ACT - 1) {
-    picks.push(roomPool[2]); // Перед Боссом всегда доступен Костёр!
-    picks.push(Math.random() < 0.6 ? roomPool[1] : roomPool[0]);
-    if (count === 3) picks.push(roomPool[3]);
+  if (isPreBoss) {
+    // Перед Боссом: Костёр доступен, если ещё не использован в акте + обязательно боевая дверь
+    if (canCamp) picks.push(R_CAMP);
+    picks.push(Math.random() < 0.65 ? R_ELITE : R_MOB);
+    if (picks.length < count) {
+      picks.push(picks.some((p) => p.kind === "elite") ? R_MOB : R_ELITE);
+    }
+    if (picks.length < count && canEvent) {
+      picks.push(R_EVENT);
+    }
+  } else if (lastNonCombat) {
+    // Строгий запрет на две небоевые комнаты подряд: после События или Костра — только бой!
+    picks.push(R_MOB, R_ELITE);
   } else {
-    const shuffled = [...roomPool].sort(() => Math.random() - 0.5);
-    picks.push(...shuffled.slice(0, count));
+    // Комнаты 2–4 после боя: минимум 1 боевая дверь всегда + до 1 события и 1 костра на акт
+    const firstCombat = Math.random() < 0.72 ? R_MOB : R_ELITE;
+    const secondCombat = firstCombat.kind === "mob" ? R_ELITE : R_MOB;
+    picks.push(firstCombat);
+
+    const extras = [secondCombat];
+    if (canEvent) extras.push(R_EVENT);
+    if (canCamp && run.room >= 3) extras.push(R_CAMP);
+    extras.sort(() => Math.random() - 0.5);
+
+    while (picks.length < count && extras.length > 0) {
+      picks.push(extras.shift());
+    }
   }
 
   ui.choiceList.innerHTML = "";
@@ -1924,15 +2000,18 @@ function openRoomForkModal() {
     btn.addEventListener("click", () => {
       audio.unlock();
       audio.haptic("light");
+      run.lastRoomKind = p.kind;
       if (p.kind === "mob" || p.kind === "elite") {
         enterBattleRoom(p.kind, false);
       } else if (p.kind === "camp") {
+        run.actCampsCount = (run.actCampsCount || 0) + 1;
         run.phase = "CAMP";
         run.campPicksLeft = meta.altar.fates === "b" ? 2 : 1;
         run.campUsedActions = [];
         storage.saveRun(run);
         openCampModal();
       } else {
+        run.actEventsCount = (run.actEventsCount || 0) + 1;
         run.phase = "EVENT";
         storage.saveRun(run);
         openEventModal();
@@ -2088,7 +2167,14 @@ function openCampModal() {
 }
 
 function openEventModal() {
-  currentEvent = RUN_EVENTS[Math.floor(Math.random() * RUN_EVENTS.length)];
+  if (!Array.isArray(run.seenEventIds)) run.seenEventIds = [];
+  let evPool = RUN_EVENTS.filter((ev) => !run.seenEventIds.includes(ev.id));
+  if (evPool.length === 0) {
+    run.seenEventIds = [];
+    evPool = RUN_EVENTS;
+  }
+  currentEvent = evPool[Math.floor(Math.random() * evPool.length)];
+  run.seenEventIds.push(currentEvent.id);
   ui.choiceTag.textContent = "ВСТРЕЧА В ПОДЗЕМЕЛЬЕ";
   ui.choiceTitle.textContent = currentEvent.title;
   ui.choiceSub.textContent = currentEvent.dm;
@@ -2529,13 +2615,147 @@ ui.enemyOverlay.addEventListener("click", (e) => {
   applyDieToTarget(btn.dataset.target, Number(btn.dataset.idx));
 });
 
-ui.handRow.addEventListener("click", (e) => {
+// =========================================================================
+// 11B. КЛИК И ПЕРЕТАСКИВАНИЕ КУБИКОВ (ПРЯМО С 3D-АРЕНЫ И ИЗ НИЖНЕЙ РУКИ!)
+// =========================================================================
+let dieDrag = null;
+
+function clearDragHover() {
+  if (dieDrag && dieDrag.hoverEl) {
+    dieDrag.hoverEl.classList.remove("drag-hover");
+    dieDrag.hoverEl = null;
+  }
+}
+
+function endDieDragUI() {
+  clearDragHover();
+  if (ui.dragSvg) ui.dragSvg.style.display = "none";
+  if (ui.dragGhost) ui.dragGhost.classList.remove("show", "valid-drop", "invalid-drop");
+  dieDrag = null;
+}
+
+function findDropTargetAt(x, y) {
+  // Проверяем и точку под пальцем, и точку визуального «призрака» чуть выше пальца
+  const probes = [[x, y], [x, y - 28]];
+  for (const [px, py] of probes) {
+    const el = document.elementFromPoint(px, py);
+    if (!el) continue;
+    const slotBtn = el.closest("button[data-target]");
+    if (slotBtn && !slotBtn.disabled) {
+      return { kind: slotBtn.dataset.target, idx: Number(slotBtn.dataset.idx), el: slotBtn };
+    }
+    const shieldEl = el.closest("#shield-btn");
+    if (shieldEl && !shieldEl.disabled) {
+      return { kind: "shield", idx: 0, el: shieldEl };
+    }
+  }
+  return null;
+}
+
+function beginDiePointerGesture(handIdx, startEvent) {
+  if (!run || run.phase !== "SOLVE") return;
+  const die = run.hand[handIdx];
+  if (!die || die.used) return;
+
+  audio.unlock();
+  selectHandDie(handIdx, true);
+
+  dieDrag = {
+    pointerId: startEvent.pointerId,
+    handIdx,
+    startX: startEvent.clientX,
+    startY: startEvent.clientY,
+    active: false,
+    hoverEl: null,
+    target: null
+  };
+}
+
+function handleArenaDiePointerDown(dieId, ev) {
+  if (!run || run.phase !== "SOLVE" || !Array.isArray(run.hand)) return;
+  const idx = run.hand.findIndex((h) => !h.used && !h.isPhantom && h.dieId === dieId);
+  if (idx >= 0) {
+    beginDiePointerGesture(idx, ev);
+  }
+}
+
+window.addEventListener("pointermove", (e) => {
+  if (!dieDrag || e.pointerId !== dieDrag.pointerId) return;
+  if (!run || run.phase !== "SOLVE") {
+    endDieDragUI();
+    return;
+  }
+  const die = run.hand[dieDrag.handIdx];
+  if (!die || die.used) {
+    endDieDragUI();
+    return;
+  }
+
+  const dist = Math.hypot(e.clientX - dieDrag.startX, e.clientY - dieDrag.startY);
+  if (!dieDrag.active && dist >= 14) {
+    dieDrag.active = true;
+    const mm = MATERIAL_META[die.material] || MATERIAL_META.wood;
+    ui.dragGhost.innerHTML = `<span class="dg-val">${die.value}</span><span class="dg-sub"><span class="dot" style="background:${mm.swatch}"></span>${DICE_META[die.type].label}</span>`;
+    ui.dragGhost.classList.add("show");
+    ui.dragSvg.style.display = "block";
+    ui.dragLine.setAttribute("x1", String(dieDrag.startX));
+    ui.dragLine.setAttribute("y1", String(dieDrag.startY));
+  }
+
+  if (!dieDrag.active) return;
+
+  const gx = e.clientX;
+  const gy = e.clientY - 32;
+  ui.dragGhost.style.left = `${gx}px`;
+  ui.dragGhost.style.top = `${gy}px`;
+  ui.dragLine.setAttribute("x2", String(gx));
+  ui.dragLine.setAttribute("y2", String(gy));
+
+  const target = findDropTargetAt(e.clientX, e.clientY);
+  dieDrag.target = target;
+
+  clearDragHover();
+  ui.dragGhost.classList.remove("valid-drop", "invalid-drop");
+
+  if (target) {
+    let isValid = false;
+    if (target.kind === "shield") {
+      isValid = !run.shieldUsedThisTurn && !isDieForbidden(die, run.enemy);
+    } else if (run.enemy) {
+      const slot = target.kind === "attack" ? run.enemy.attacks[target.idx] : run.enemy.slots[target.idx];
+      isValid = canDieHitSlot(die, slot, run.enemy);
+    }
+    target.el.classList.add("drag-hover");
+    dieDrag.hoverEl = target.el;
+    ui.dragGhost.classList.add(isValid ? "valid-drop" : "invalid-drop");
+  }
+});
+
+function finishDiePointerGesture(e) {
+  if (!dieDrag || e.pointerId !== dieDrag.pointerId) return;
+  const snap = dieDrag;
+  endDieDragUI();
+
+  if (snap.active && snap.target && run && run.phase === "SOLVE") {
+    selectedHandIdx = snap.handIdx;
+    if (snap.target.kind === "shield") {
+      sendSelectedDieToShield();
+    } else {
+      applyDieToTarget(snap.target.kind, snap.target.idx);
+    }
+  }
+}
+
+window.addEventListener("pointerup", finishDiePointerGesture);
+window.addEventListener("pointercancel", (e) => {
+  if (dieDrag && e.pointerId === dieDrag.pointerId) endDieDragUI();
+});
+
+ui.handRow.addEventListener("pointerdown", (e) => {
+  if (e.isPrimary === false) return;
   const btn = e.target.closest("button[data-hidx]");
   if (!btn || btn.disabled) return;
-  audio.unlock();
-  audio.haptic("light");
-  selectedHandIdx = Number(btn.dataset.hidx);
-  renderBattleUI();
+  beginDiePointerGesture(Number(btn.dataset.hidx), e);
 });
 
 ui.skillsRow.addEventListener("click", (e) => {
