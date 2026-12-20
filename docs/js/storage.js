@@ -1,5 +1,5 @@
-const KEY_META = "tessera_v5_meta";
-const KEY_RUN = "tessera_v5_run";
+const KEY_META = "tessera_v6_meta";
+const KEY_RUN = "tessera_v6_run";
 
 export class StorageManager {
   constructor() {
@@ -28,10 +28,7 @@ export class StorageManager {
       if (!this.cloud) return resolve(null);
       let done = false;
       const timer = setTimeout(() => {
-        if (!done) {
-          done = true;
-          resolve(null);
-        }
+        if (!done) { done = true; resolve(null); }
       }, 1500);
       try {
         this.cloud.getItem(key, (err, val) => {
@@ -39,11 +36,7 @@ export class StorageManager {
           done = true;
           clearTimeout(timer);
           if (err || !val) return resolve(null);
-          try {
-            resolve(JSON.parse(val));
-          } catch (_) {
-            resolve(null);
-          }
+          try { resolve(JSON.parse(val)); } catch (_) { resolve(null); }
         });
       } catch (_) {
         clearTimeout(timer);
@@ -59,36 +52,24 @@ export class StorageManager {
         this.cloud.removeItem(key, () => {});
       } else {
         const str = JSON.stringify(obj);
-        if (str.length < 3850) {
-          this.cloud.setItem(key, str, () => {});
-        }
+        if (str.length < 3900) this.cloud.setItem(key, str, () => {});
       }
     } catch (_) {}
   }
 
-  loadMetaLocal() {
-    return this._readLocal(KEY_META);
-  }
-
+  loadMetaLocal() { return this._readLocal(KEY_META); }
   saveMeta(meta) {
     const payload = { ...meta, savedAt: Date.now() };
     this._writeLocal(KEY_META, payload);
     this._writeCloud(KEY_META, payload);
   }
+  async loadMetaCloud() { return await this._readCloud(KEY_META); }
 
-  async loadMetaCloud() {
-    return await this._readCloud(KEY_META);
-  }
-
-  loadRunLocal() {
-    return this._readLocal(KEY_RUN);
-  }
-
+  loadRunLocal() { return this._readLocal(KEY_RUN); }
   saveRun(run) {
     this._writeLocal(KEY_RUN, run);
     this._writeCloud(KEY_RUN, run);
   }
-
   clearRun() {
     this._writeLocal(KEY_RUN, null);
     this._writeCloud(KEY_RUN, null);

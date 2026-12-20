@@ -460,6 +460,21 @@ export class AudioEngine {
     this._playChord([587.33, 880.0], 0.028, 0.06, 0.22, "sine");
   }
 
+  playArmorCrack() {
+    this.haptic("medium");
+    this._playChord([246.94, 196.0, 146.83], 0.025, 0.075, 0.22, "sawtooth");
+  }
+
+  playPhaseShift() {
+    this.haptic("heavy");
+    this._playChord([146.83, 174.61, 220.0, 293.66, 277.18], 0.065, 0.095, 0.72, "sawtooth");
+  }
+
+  playAchievement() {
+    this.haptic("success");
+    this._playChord([587.33, 880.0, 1174.66], 0.055, 0.068, 0.42, "triangle");
+  }
+
   playShield() {
     this.haptic("medium");
     this._playChord([220.0, 329.63, 440.0], 0.03, 0.075, 0.26, "triangle");

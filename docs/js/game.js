@@ -1,25 +1,35 @@
-import { AudioEngine } from "./audio.js?v=10";
-import { StorageManager } from "./storage.js?v=10";
-import { ArenaScene3D } from "./arenaScene.js?v=10";
-import { MonolithicStage2D } from "./stage2d.js?v=10";
+import { AudioEngine } from "./audio.js?v=12";
+import { StorageManager } from "./storage.js?v=12";
+import { ArenaScene3D } from "./arenaScene.js?v=12";
+import { MonolithicStage2D } from "./stage2d.js?v=12";
 import {
   MAX_DICE,
+  MAX_SPECIAL_SKILLS,
+  ROOMS_PER_ACT,
   DICE_TYPES,
   DICE_META,
   MATERIAL_META,
   BRANCH_LABELS,
-  SKILLS,
+  BASE_SKILLS,
+  SPECIAL_SKILLS,
+  ALL_SKILLS,
   CLASSES,
+  CLASS_BY_ID,
   RELICS,
   RELIC_BY_ID,
   BUILDINGS,
   BUILDING_BY_ID,
+  ALTAR_PAIRS,
+  SEALS,
+  ACHIEVEMENTS,
+  ACH_BY_ID,
   ENEMIES,
+  FINAL_BOSS_PHASE2,
   RUN_EVENTS,
   DM_LINES,
   getActMeta,
   pickNonRepeat
-} from "./content.js?v=10";
+} from "./content.js?v=12";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
@@ -31,7 +41,7 @@ if (tg) {
 }
 
 // =========================================================================
-// 1. МЕТАПРОГРЕССИЯ (ЗАСТАВА «ПОСЛЕДНЯЯ ГРАНЬ») И СОХРАНЕНИЯ
+// 1. МЕТАПРОГРЕССИЯ (ЗАСТАВА + АЛТАРЬ ГРАНЕЙ + ПЕЧАТИ + 30 АЧИВОК)
 // =========================================================================
 function createDefaultMeta() {
   return {
@@ -41,6 +51,9 @@ function createDefaultMeta() {
     victories: 0,
     bestAct: 1,
     selectedClass: "wanderer",
+    activeSeals: [],
+    wonClasses: [],
+    achievements: [],
     sfxMuted: false,
     musicMuted: false,
     buildings: {
@@ -49,6 +62,14 @@ function createDefaultMeta() {
       shrine: 0,
       guild: 0,
       tower: 0
+    },
+    altar: {
+      sustain: null,
+      trick: null,
+      circle: null,
+      greed: null,
+      steel: null,
+      fates: null
     }
   };
 }
@@ -59,49 +80,68 @@ function normalizeMeta(raw) {
   return {
     ...base,
     ...raw,
-    buildings: { ...base.buildings, ...(raw.buildings || {}) }
+    buildings: { ...base.buildings, ...(raw.buildings || {}) },
+    altar: { ...base.altar, ...(raw.altar || {}) },
+    activeSeals: Array.isArray(raw.activeSeals) ? raw.activeSeals.filter((id) => SEALS.some((s) => s.id === id)) : [],
+    wonClasses: Array.isArray(raw.wonClasses) ? [...new Set(raw.wonClasses)] : [],
+    achievements: Array.isArray(raw.achievements) ? [...new Set(raw.achievements)] : []
   };
 }
 
-function getBaseMaxHp(meta, classObj) {
-  const tv = meta.buildings.tavern || 0;
-  const bonusByLvl = [0, 3, 6, 10, 14];
-  return 12 + (bonusByLvl[tv] || 0) + (classObj.hpBonus || 0);
+function isClassUnlocked(cls, m = meta) {
+  if (cls.needVictory) return (m.victories || 0) >= 1;
+  return (m.buildings.guild || 0) >= (cls.guildLvl || 0);
 }
 
-function getBaseFocus(meta, classObj, relics) {
-  const sh = meta.buildings.shrine || 0;
-  let f = 1 + (sh >= 1 ? 1 : 0) + (sh >= 3 ? 1 : 0) + (classObj.focusBonus || 0);
-  if (relics.includes("focus_lens")) f += 1;
-  return f;
+function areSealsUnlocked(m = meta) {
+  return (m.victories || 0) >= 1 || (m.buildings.guild || 0) >= 4;
 }
 
-function getFocusCap(meta) {
-  return (meta.buildings.shrine || 0) >= 3 ? 8 : 6;
+function getActiveSealBonusPct(sealsList) {
+  return (sealsList || []).reduce((acc, sid) => {
+    const s = SEALS.find((x) => x.id === sid);
+    return acc + (s ? s.bonusPct : 0);
+  }, 0);
 }
 
-function getRuneScale(meta, relics) {
+function getBaseMaxHp(m, cls) {
+  return 12 + (m.buildings.tavern || 0) * 2 + (cls.hpBonus || 0);
+}
+
+function getBaseFocus(m, cls) {
+  return 1 + ((m.buildings.shrine || 0) >= 2 ? 1 : 0) + (cls.focusBonus || 0);
+}
+
+function getFocusCap(m, seals = []) {
+  let cap = (m.buildings.shrine || 0) >= 3 ? 7 : 6;
+  if (m.altar.trick === "a") cap += 1;
+  if (seals.includes("seal_cold")) cap -= 1;
+  return Math.max(4, cap);
+}
+
+function getRuneScale(m, relics = []) {
   let s = 1.0;
-  if ((meta.buildings.shrine || 0) >= 2) s += 0.18;
-  if (relics.includes("focus_lens")) s += 0.25;
+  if ((m.buildings.shrine || 0) >= 1) s += 0.15;
+  if (m.altar.circle === "a") s += 0.15;
+  if (relics.includes("focus_lens")) s += 0.20;
   return s;
 }
 
-function getUnlockedMatTier(meta) {
-  const f = meta.buildings.forge || 0;
+function getUnlockedMatTier(m) {
+  const f = m.buildings.forge || 0;
   if (f >= 4) return 3;
   if (f >= 3) return 2;
   if (f >= 1) return 1;
   return 0;
 }
 
-function getUnlockedDiceTypes(meta) {
-  const t = meta.buildings.tower || 0;
+function getUnlockedDiceTypes(m) {
+  const t = m.buildings.tower || 0;
   return DICE_TYPES.filter((k) => (DICE_META[k].towerLvl || 0) <= t);
 }
 
 // =========================================================================
-// 2. КОНТРОЛЛЕР МАСТЕРА ПОДЗЕМЕЛИЙ (ОЧЕРЕДЬ РЕПЛИК БЕЗ ПОТЕРЬ)
+// 2. МАСТЕР ПОДЗЕМЕЛИЙ (ОЧЕРЕДЬ РЕПЛИК БЕЗ ПОТЕРЬ)
 // =========================================================================
 class DungeonMasterUI {
   constructor({ barEl, textEl, moodEl, nextBadgeEl, audio }) {
@@ -219,25 +259,64 @@ class DungeonMasterUI {
 }
 
 // =========================================================================
-// 3. ЛОГИКА СЛОТОВ УЯЗВИМОСТЕЙ (SANCTUM)
+// 3. ЛОГИКА БОЯ: ПОСТОЯННЫЕ СЛОТЫ, ЕЖЕХОДНЫЕ АТАКИ, 2-СЛОЙНАЯ БРОНЯ И ЩИТ
 // =========================================================================
-function cloneEnemy(template) {
+function buildSlotsArray(templates, actId, extraArmor, isEliteOrBoss) {
+  const ea = extraArmor && (isEliteOrBoss || actId >= 4) ? 1 : 0;
+  const sumAdd = extraArmor ? actId : 0;
+  return templates.map((s, idx) => {
+    const baseArmor = s.armor || 0;
+    const addA = ea && idx === 1 && s.kind !== "sum" ? 1 : 0;
+    const vSum = s.kind === "sum" ? s.v + sumAdd : (s.v || 0);
+    return {
+      idx,
+      kind: s.kind,
+      v: vSum,
+      lo: s.lo || 0,
+      hi: s.hi || 0,
+      rem: s.kind === "sum" ? vSum : 0,
+      armor: Math.min(2, baseArmor + addA),
+      done: false
+    };
+  });
+}
+
+function buildAttackSlots(templates, turnNum, seals) {
+  const dmgMul = seals.includes("seal_dmg") ? 1.25 : 1.0;
+  const furyStep = seals.includes("seal_cold") ? 2 : 1;
+  const fury = Math.max(0, turnNum - 2) * furyStep;
+  return templates.map((a, idx) => ({
+    idx,
+    kind: a.kind,
+    v: a.v || 0,
+    lo: a.lo || 0,
+    hi: a.hi || 0,
+    dmg: Math.max(1, Math.round((a.dmg + fury) * dmgMul)),
+    armor: a.armor || 0,
+    done: false
+  }));
+}
+
+function cloneEnemy(template, actId, seals) {
+  const extraArmor = seals.includes("seal_armor");
+  const isEB = !!(template.isElite || template.isBoss);
+  const atkTemplates = template.attacks.map((a) => ({ ...a }));
+  if (seals.includes("seal_master") && template.isBoss && actId >= 3) {
+    atkTemplates.push({ kind: "even", v: 0, dmg: 4, armor: 0 });
+  }
   return {
     key: template.key,
     name: template.name,
     color: template.color,
     isElite: !!template.isElite,
     isBoss: !!template.isBoss,
+    hasPhase2: !!template.hasPhase2,
+    inPhase2: false,
+    phase2Forbidden: 0,
     trait: template.trait || "",
-    slots: template.slots.map((s, idx) => ({
-      idx,
-      kind: s.kind,
-      v: s.v || 0,
-      rem: s.kind === "sum" ? s.v : 0,
-      threat: s.threat || 0,
-      armor: !!s.armor,
-      done: false
-    }))
+    slots: buildSlotsArray(template.slots, actId, extraArmor, isEB),
+    attackTemplates: atkTemplates,
+    attacks: buildAttackSlots(atkTemplates, 1, seals)
   };
 }
 
@@ -245,38 +324,52 @@ function formatSlotCondition(slot) {
   if (slot.kind === "exact") return `[${slot.v}]`;
   if (slot.kind === "min") return `${slot.v}+`;
   if (slot.kind === "max") return `${slot.v}−`;
+  if (slot.kind === "range") return `${slot.lo}–${slot.hi}`;
   if (slot.kind === "even") return "Чёт";
   if (slot.kind === "odd") return "Нечёт";
   if (slot.kind === "sum") return `Σ ${slot.rem}`;
   return "?";
 }
 
-function canDieHitSlot(die, slot) {
+function formatArmorIcons(armor) {
+  if (!armor || armor <= 0) return "";
+  return armor >= 2 ? "🛡🛡" : "🛡";
+}
+
+function isDieForbidden(die, enemy) {
+  return !!(enemy && enemy.inPhase2 && enemy.phase2Forbidden > 0 && die.value === enemy.phase2Forbidden);
+}
+
+function canDieHitSlot(die, slot, enemy) {
   if (!die || die.used || !slot || slot.done) return false;
+  if (isDieForbidden(die, enemy)) return false;
   if (slot.kind === "sum") return true;
-  // 4D Тессеракт и Астрал — джокеры на любой одиночный слот!
-  if (die.type === "d36" || die.material === "astral") return true;
+  if (die.material === "astral") return true;
+  if (die.type === "d36" && die.value >= 19) return true;
   if (slot.kind === "exact") return die.value === slot.v;
   if (slot.kind === "min") return die.value >= slot.v;
   if (slot.kind === "max") return die.value <= slot.v;
+  if (slot.kind === "range") return die.value >= slot.lo && die.value <= slot.hi;
   if (slot.kind === "even") return die.material === "aether" || die.value % 2 === 0;
   if (slot.kind === "odd") return die.material === "aether" || die.value % 2 === 1;
   return false;
 }
 
-function diePiercesArmor(die, relics) {
-  if (!die) return false;
-  if (die.type === "d36") return true;
-  if (die.material === "iron" || die.material === "obsidian" || die.material === "meteor") return true;
-  if (relics.includes("heavy_gloves") && die.value >= 6) return true;
-  return false;
+function getDieArmorPierce(die, relics, altar) {
+  if (!die) return 0;
+  if (die.type === "d36" || die.material === "obsidian" || die.material === "meteor" || die.tempered) return 2;
+  if (die.material === "iron" || die.splitPierce) return 1;
+  if (die.value >= 6 && (relics.includes("heavy_gloves") || altar.steel === "a")) return 1;
+  return 0;
 }
 
-function getDieShieldPower(die, relics) {
+function getDieShieldPower(die, cls, relics, altar) {
   if (!die) return 0;
-  let val = die.value;
-  if (die.material === "obsidian") val += 3;
+  let val = Math.ceil(die.value / 2);
+  if (die.material === "obsidian") val += 1;
+  if (cls && cls.shieldBonus) val += cls.shieldBonus;
   if (relics.includes("iron_buckler")) val += 2;
+  if (altar.steel === "b") val += 1;
   return val;
 }
 
@@ -291,10 +384,11 @@ audio.setAudioState({ sfxMuted: meta.sfxMuted, musicMuted: meta.musicMuted });
 
 let run = storage.loadRunLocal();
 let screenMode = "hub"; // "hub" | "run"
-let hubTab = "build";   // "build" | "classes"
+let hubTab = "build";   // "build" | "altar" | "classes" | "seals"
 let selectedHandIdx = -1;
 let watchdogTimer = null;
 let toastTimer = null;
+let achToastTimer = null;
 let currentEvent = null;
 
 const ui = {
@@ -303,11 +397,9 @@ const ui = {
   canvasWrap: document.getElementById("canvas-wrap"),
   labelsLayer: document.getElementById("labels-layer"),
 
-  // Верхний HUD (общий, адаптируется под Hub / Run)
   hubHudRow: document.getElementById("hub-hud-row"),
   hubStoneVal: document.getElementById("hub-stone-val"),
   hubShardsVal: document.getElementById("hub-shards-val"),
-  hubTitleBadge: document.getElementById("hub-title-badge"),
 
   runHudRow: document.getElementById("run-hud-row"),
   runHpVal: document.getElementById("run-hp-val"),
@@ -318,34 +410,35 @@ const ui = {
   runActBadge: document.getElementById("run-act-badge"),
   runRelicsStrip: document.getElementById("run-relics-strip"),
 
+  achBtn: document.getElementById("ach-btn"),
   musicBtn: document.getElementById("music-btn"),
   muteBtn: document.getElementById("mute-btn"),
   helpBtn: document.getElementById("help-btn"),
 
-  // Враг и слоты на монолитной арене
   enemyOverlay: document.getElementById("enemy-overlay"),
   enemyName: document.getElementById("enemy-name"),
   enemyTrait: document.getElementById("enemy-trait"),
   slotsLeft: document.getElementById("slots-left"),
   slotsRight: document.getElementById("slots-right"),
+  enemyAttacks: document.getElementById("enemy-attacks"),
   swipeHint: document.getElementById("swipe-hint"),
   toastBox: document.getElementById("toast-box"),
+  achBanner: document.getElementById("ach-banner"),
 
-  // Полоса Мастера
   dmBar: document.getElementById("dm-bar"),
   dmAvatar: document.getElementById("dm-avatar"),
   dmText: document.getElementById("dm-text"),
   dmNextBadge: document.getElementById("dm-next-badge"),
 
-  // Нижняя панель ХАБА (Застава)
   hubPanel: document.getElementById("hub-panel"),
   hubTabBuild: document.getElementById("hub-tab-build"),
+  hubTabAltar: document.getElementById("hub-tab-altar"),
   hubTabClasses: document.getElementById("hub-tab-classes"),
+  hubTabSeals: document.getElementById("hub-tab-seals"),
   hubList: document.getElementById("hub-list"),
   hubContinueBtn: document.getElementById("hub-continue-btn"),
   hubStartBtn: document.getElementById("hub-start-btn"),
 
-  // Нижняя панель БОЯ (Тактика Sanctum)
   battlePanel: document.getElementById("battle-panel"),
   rollPhaseBox: document.getElementById("roll-phase-box"),
   rollBtn: document.getElementById("roll-btn"),
@@ -358,13 +451,17 @@ const ui = {
   shieldBtn: document.getElementById("shield-btn"),
   endTurnBtn: document.getElementById("end-turn-btn"),
 
-  // Модалки (Награда / Развилка / Костёр / Событие / Итог / Справка)
   choiceModal: document.getElementById("choice-modal"),
   choiceTag: document.getElementById("choice-tag"),
   choiceTitle: document.getElementById("choice-title"),
   choiceSub: document.getElementById("choice-sub"),
   choiceList: document.getElementById("choice-list"),
   choiceFooter: document.getElementById("choice-footer"),
+
+  codexModal: document.getElementById("codex-modal"),
+  codexProgress: document.getElementById("codex-progress"),
+  codexList: document.getElementById("codex-list"),
+  codexClose: document.getElementById("codex-close"),
 
   helpModal: document.getElementById("help-modal"),
   helpClose: document.getElementById("help-close")
@@ -397,7 +494,68 @@ function showToast(msg, ms = 2200) {
 }
 
 // =========================================================================
-// 5. ЭКРАН ЗАСТАВЫ (HUB) — СТРОЙКА И КЛАССЫ
+// 5. СИСТЕМА 30 ДОСТИЖЕНИЙ (ЧИСТЫЕ ТРОФЕИ БЕЗ НАГРАД В ЭКОНОМИКУ)
+// =========================================================================
+function unlockAchievement(id) {
+  if (!ACH_BY_ID[id]) return;
+  if (meta.achievements.includes(id)) return;
+  meta.achievements.push(id);
+  storage.saveMeta(meta);
+
+  const a = ACH_BY_ID[id];
+  audio.playAchievement();
+  clearTimeout(achToastTimer);
+  ui.achBanner.innerHTML = `<span class="ach-ic">${a.icon}</span><div class="ach-txt"><b>Достижение: ${a.name}</b><span>${a.desc}</span></div>`;
+  ui.achBanner.classList.add("show");
+  achToastTimer = setTimeout(() => ui.achBanner.classList.remove("show"), 3200);
+}
+
+function checkBuildAndRunAchievements() {
+  if (run) {
+    if (run.dice.length >= MAX_DICE) unlockAchievement("full_pouch");
+    if (run.relics.length >= 6) unlockAchievement("collector");
+    if (run.gold >= 150) unlockAchievement("scrooge");
+    const branches = new Set(run.dice.map((d) => MATERIAL_META[d.material]?.branch).filter(Boolean));
+    if (branches.has("heavy") && branches.has("gem") && branches.has("arcane")) {
+      unlockAchievement("alchemist");
+    }
+    if (run.dice.some((d) => (MATERIAL_META[d.material]?.tier || 0) >= 3)) {
+      unlockAchievement("master_forge");
+    }
+  }
+  const lvls = Object.values(meta.buildings);
+  if (lvls.some((l) => l >= 1)) unlockAchievement("first_stone");
+  if (lvls.some((l) => l >= 4)) unlockAchievement("master_build");
+  if (lvls.every((l) => l >= 4)) unlockAchievement("citadel");
+  if (CLASSES.every((c) => isClassUnlocked(c, meta))) unlockAchievement("full_squad");
+}
+
+function openCodexModal() {
+  audio.unlock();
+  audio.haptic("light");
+  const count = meta.achievements.length;
+  ui.codexProgress.textContent = `Открыто трофеев: ${count} / ${ACHIEVEMENTS.length} • Побед: ${meta.victories || 0} • Классов: ${(meta.wonClasses || []).length}/5`;
+
+  ui.codexList.innerHTML = ACHIEVEMENTS.map((a) => {
+    const done = meta.achievements.includes(a.id);
+    const hideDesc = a.secret && !done;
+    return `
+      <div class="codex-row${done ? " done" : ""}">
+        <div class="cx-ic">${done ? a.icon : (a.secret ? "?" : a.icon)}</div>
+        <div class="cx-info">
+          <div class="cx-name">${done ? a.name : (a.secret ? "Скрытое достижение" : a.name)} <span>${a.cat}</span></div>
+          <div class="cx-desc">${hideDesc ? "Особое испытание в финальном акте..." : a.desc}</div>
+        </div>
+        <div class="cx-mark">${done ? "✓" : ""}</div>
+      </div>
+    `;
+  }).join("");
+
+  ui.codexModal.classList.add("open");
+}
+
+// =========================================================================
+// 6. ЭКРАН ЗАСТАВЫ (HUB): БАЗА / АЛТАРЬ / КЛАССЫ / ПЕЧАТИ
 // =========================================================================
 function enterHub(reason = "boot") {
   screenMode = "hub";
@@ -410,6 +568,7 @@ function enterHub(reason = "boot") {
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
+  ui.runRelicsStrip.style.display = "none";
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "flex";
   ui.battlePanel.style.display = "none";
@@ -418,11 +577,8 @@ function enterHub(reason = "boot") {
   renderHub();
 
   if (reason === "boot") {
-    if (meta.runsPlayed === 0) {
-      dm.saySequence(DM_LINES.hubWelcomeFirst);
-    } else {
-      dm.say("Застава ждёт. Подстрой что-нибудь из добытого Камня или сразу ныряй в новый спуск!", "narrative", true);
-    }
+    if (meta.runsPlayed === 0) dm.saySequence(DM_LINES.hubWelcomeFirst);
+    else dm.say("Застава ждёт. Отстрой здание, настрой Алтарь Граней или сразу ныряй в новый спуск!", "narrative", true);
   } else if (reason === "death") {
     dm.sayFromPool(DM_LINES.hubReturnDeath, "mock", true);
   } else if (reason === "victory") {
@@ -439,8 +595,11 @@ function renderHub() {
   renderTopAudioButtons();
   ui.hubStoneVal.textContent = String(meta.stone || 0);
   ui.hubShardsVal.textContent = String(meta.shards || 0);
+
   ui.hubTabBuild.classList.toggle("active", hubTab === "build");
+  ui.hubTabAltar.classList.toggle("active", hubTab === "altar");
   ui.hubTabClasses.classList.toggle("active", hubTab === "classes");
+  ui.hubTabSeals.classList.toggle("active", hubTab === "seals");
 
   const hasSavedRun = !!(run && run.hp > 0 && run.phase !== "OVER");
   ui.hubContinueBtn.style.display = hasSavedRun ? "inline-flex" : "none";
@@ -448,8 +607,12 @@ function renderHub() {
     ui.hubContinueBtn.textContent = `▶ Продолжить (Акт ${run.act})`;
   }
 
-  const clsObj = CLASSES.find((c) => c.id === meta.selectedClass) || CLASSES[0];
-  ui.hubStartBtn.textContent = `⚔ В СПУСК (${clsObj.name})`;
+  const clsObj = CLASS_BY_ID[meta.selectedClass] || CLASSES[0];
+  const sealsUnlocked = areSealsUnlocked(meta);
+  const sealCount = sealsUnlocked ? meta.activeSeals.length : 0;
+  ui.hubStartBtn.textContent = sealCount > 0
+    ? `⚔ В СПУСК (${clsObj.name} • 🔥${sealCount})`
+    : `⚔ В СПУСК (${clsObj.name})`;
 
   if (hubTab === "build") {
     ui.hubList.innerHTML = BUILDINGS.map((b) => {
@@ -457,7 +620,7 @@ function renderHub() {
       const maxed = lvl >= b.maxLvl;
       const cost = maxed ? null : b.costs[lvl];
       const canBuy = !maxed && (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
-      const descText = maxed ? "Максимальный уровень — Застава сияет!" : b.tierDescs[lvl];
+      const descText = maxed ? "Максимальный уровень — строение завершено!" : b.tierDescs[lvl];
 
       let costStr = "МАКС";
       if (!maxed) {
@@ -478,25 +641,87 @@ function renderHub() {
         </div>
       `;
     }).join("");
-  } else {
-    const guildLvl = meta.buildings.guild || 0;
+  } else if (hubTab === "altar") {
+    ui.hubList.innerHTML = ALTAR_PAIRS.map((pair) => {
+      const state = meta.altar[pair.id]; // null | "a" | "b"
+      if (!state) {
+        const canUnlock = (meta.shards || 0) >= pair.unlockCost;
+        return `
+          <div class="hub-card">
+            <div class="hc-icon" style="border-color:#c084fc66;color:#c084fc">✦</div>
+            <div class="hc-info">
+              <div class="hc-title" style="color:#d8b4fe">${pair.name} <span>закрыто</span></div>
+              <div class="hc-desc">A: ${pair.a.name} &nbsp;/&nbsp; B: ${pair.b.name}</div>
+            </div>
+            <button class="build-btn shard-btn" data-altar-unlock="${pair.id}" ${canUnlock ? "" : "disabled"}>${pair.unlockCost}✦</button>
+          </div>
+        `;
+      }
+      return `
+        <div class="altar-card">
+          <div class="ac-head">${pair.name} <span>выбери аспект (бесплатно)</span></div>
+          <div class="ac-pair">
+            <button class="altar-opt${state === "a" ? " active" : ""}" data-altar-pick="${pair.id}" data-side="a">
+              <div class="ao-t">A • ${pair.a.name}</div>
+              <div class="ao-d">${pair.a.desc}</div>
+            </button>
+            <button class="altar-opt${state === "b" ? " active" : ""}" data-altar-pick="${pair.id}" data-side="b">
+              <div class="ao-t">B • ${pair.b.name}</div>
+              <div class="ao-d">${pair.b.desc}</div>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  } else if (hubTab === "classes") {
     ui.hubList.innerHTML = CLASSES.map((c) => {
-      const unlocked = guildLvl >= c.guildLvl;
+      const unlocked = isClassUnlocked(c, meta);
       const selected = meta.selectedClass === c.id;
+      const wonMark = meta.wonClasses.includes(c.id) ? " 🏆" : "";
+      const lockMsg = c.needVictory
+        ? "Откроется после 1-й полной победы (все 6 Актов)!"
+        : `Откроется на ур. ${c.guildLvl} Гильдии Авантюристов.`;
       return `
         <button class="hub-card class-card${selected ? " selected" : ""}" data-cls="${c.id}" ${unlocked ? "" : "disabled"}>
           <div class="hc-icon" style="border-color:${c.accent}77;color:${c.accent}">🎲</div>
           <div class="hc-info">
-            <div class="hc-title" style="color:${c.accent}">${c.name} ${selected ? "<span>✓ Выбран</span>" : ""}</div>
-            <div class="hc-desc">${unlocked ? c.desc : `Откроется на ур. ${c.guildLvl} Гильдии Авантюристов.`}</div>
+            <div class="hc-title" style="color:${c.accent}">${c.name}${wonMark} ${selected ? "<span>✓ Выбран</span>" : ""}</div>
+            <div class="hc-desc">${unlocked ? c.desc : lockMsg}</div>
           </div>
         </button>
       `;
     }).join("");
+  } else if (hubTab === "seals") {
+    if (!sealsUnlocked) {
+      ui.hubList.innerHTML = `
+        <div class="seal-lock-box">
+          <div class="sl-title">🔥 Печати Испытаний закрыты</div>
+          <div class="sl-desc">Пройди кампанию из 6 Актов в первый раз (или построй Гильдию до ур. 4), чтобы открыть модификаторы сложности и повышенную добычу ресурсов.</div>
+        </div>
+      `;
+    } else {
+      const totalBonus = getActiveSealBonusPct(meta.activeSeals);
+      const headerHtml = `<div class="seal-summary">Активно Печатей: <b>${meta.activeSeals.length}/4</b> • Бонус добычи: <b style="color:#6ee7b7">+${totalBonus}% 🪨✦</b></div>`;
+      const cards = SEALS.map((s) => {
+        const on = meta.activeSeals.includes(s.id);
+        return `
+          <button class="hub-card class-card${on ? " seal-on" : ""}" data-seal="${s.id}">
+            <div class="hc-icon" style="border-color:${on ? "#ef4444" : "#64748b55"}">${s.icon}</div>
+            <div class="hc-info">
+              <div class="hc-title" style="color:${on ? "#fca5a5" : "#e6dac3"}">${s.name} <span>+${s.bonusPct}% добычи</span></div>
+              <div class="hc-desc">${s.desc}</div>
+            </div>
+            <div class="seal-check">${on ? "ВКЛ" : "ВЫКЛ"}</div>
+          </button>
+        `;
+      }).join("");
+      ui.hubList.innerHTML = headerHtml + cards;
+    }
   }
 }
 
 ui.hubList.addEventListener("click", (e) => {
+  // 1. Постройка здания
   const buildBtn = e.target.closest("button[data-build]");
   if (buildBtn && !buildBtn.disabled) {
     audio.unlock();
@@ -515,13 +740,44 @@ ui.hubList.addEventListener("click", (e) => {
     audio.playBuild();
     stage2d.setHubMode(meta.buildings);
     stage2d.triggerBuildSparkle();
-    if (b.dmBuild && b.dmBuild[lvl]) {
-      dm.say(b.dmBuild[lvl], "hype", true);
-    }
+    checkBuildAndRunAchievements();
+    if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
     renderHub();
     return;
   }
 
+  // 2. Разблокировка пары Алтаря Граней
+  const unlockAlt = e.target.closest("button[data-altar-unlock]");
+  if (unlockAlt && !unlockAlt.disabled) {
+    audio.unlock();
+    const pair = ALTAR_PAIRS.find((p) => p.id === unlockAlt.dataset.altarUnlock);
+    if (!pair || meta.altar[pair.id] || (meta.shards || 0) < pair.unlockCost) return;
+    meta.shards -= pair.unlockCost;
+    meta.altar[pair.id] = "a";
+    storage.saveMeta(meta);
+    audio.playBuild();
+    stage2d.triggerBuildSparkle();
+    dm.say(`Алтарь Граней: аспект «${pair.name}» пробуждён! Переключай A и B под свой класс.`, "awe", true);
+    renderHub();
+    return;
+  }
+
+  // 3. Переключение аспекта A / B
+  const pickAlt = e.target.closest("button[data-altar-pick]");
+  if (pickAlt) {
+    audio.unlock();
+    audio.haptic("light");
+    const pid = pickAlt.dataset.altarPick;
+    const side = pickAlt.dataset.side;
+    if (meta.altar[pid] && (side === "a" || side === "b")) {
+      meta.altar[pid] = side;
+      storage.saveMeta(meta);
+      renderHub();
+    }
+    return;
+  }
+
+  // 4. Выбор класса
   const clsBtn = e.target.closest("button[data-cls]");
   if (clsBtn && !clsBtn.disabled) {
     audio.unlock();
@@ -529,23 +785,43 @@ ui.hubList.addEventListener("click", (e) => {
     meta.selectedClass = clsBtn.dataset.cls;
     storage.saveMeta(meta);
     renderHub();
+    return;
+  }
+
+  // 5. Переключение Печатей Испытаний
+  const sealBtn = e.target.closest("button[data-seal]");
+  if (sealBtn) {
+    audio.unlock();
+    audio.haptic("medium");
+    const sid = sealBtn.dataset.seal;
+    if (meta.activeSeals.includes(sid)) {
+      meta.activeSeals = meta.activeSeals.filter((x) => x !== sid);
+    } else {
+      meta.activeSeals.push(sid);
+    }
+    storage.saveMeta(meta);
+    renderHub();
   }
 });
 
 // =========================================================================
-// 6. СОЗДАНИЕ И ЗАПУСК НОВОГО ЗАБЕГА (ROGUELIKE RUN)
+// 7. СОЗДАНИЕ И ЗАПУСК ЗАБЕГА
 // =========================================================================
 function startNewRun() {
   audio.unlock();
-  const cls = CLASSES.find((c) => c.id === meta.selectedClass) || CLASSES[0];
+  const cls = CLASS_BY_ID[meta.selectedClass] || CLASSES[0];
+  const activeSeals = areSealsUnlocked(meta) ? [...meta.activeSeals] : [];
   const maxHp = getBaseMaxHp(meta, cls);
   const tvLvl = meta.buildings.tavern || 0;
-  const startGold = tvLvl >= 4 ? 70 : tvLvl >= 2 ? 20 : 0;
+  const startGold = tvLvl >= 4 ? 80 : tvLvl >= 2 ? 25 : 0;
 
   let nextDieId = 1;
   const startDice = cls.dice.map((d) => ({ id: nextDieId++, type: d.type, material: d.material }));
-  if ((meta.buildings.forge || 0) >= 2 && startDice.length < MAX_DICE) {
-    startDice.push({ id: nextDieId++, type: "d6", material: "wood" });
+
+  // Кузница ур. 2: одна стартовая дубовая кость сразу становится железной (без лишней 4-й кости!)
+  if ((meta.buildings.forge || 0) >= 2) {
+    const woodDie = startDice.find((d) => d.material === "wood");
+    if (woodDie) woodDie.material = "iron";
   }
 
   const startRelics = [];
@@ -554,33 +830,48 @@ function startNewRun() {
     startRelics.push(pick.id);
   }
 
+  const baseRerolls = ((meta.buildings.guild || 0) >= 1 ? 1 : 0) + (meta.altar.greed === "a" ? 1 : 0);
+
   run = {
     classId: cls.id,
+    seals: activeSeals,
     act: 1,
-    room: 1, // 1..4 обычные/развилки, 5 = Босс Акта
+    room: 1, // 1..5 обычные/развилки, 6 = Босс Акта
     hp: maxHp,
     maxHp,
     shield: 0,
+    shieldUsedThisTurn: false,
     focus: 0,
     carryFocus: 0,
     gold: startGold,
     earnedStone: 0,
     earnedShards: 0,
     kills: 0,
-    revivesLeft: tvLvl >= 3 ? 1 : 0,
-    rerollsLeft: (meta.buildings.guild || 0) >= 1 ? 1 : 0,
+    rerollsLeft: baseRerolls,
     bonusNextFocus: 0,
-    freeSkillUsedInFight: false,
+    freeBossSkillUsed: false,
+    freeRerollUsedInFight: false,
     freeFlipUsedThisTurn: false,
+    echoUsedThisTurn: false,
+    bloodstoneUsedInFight: false,
+    fightDamageTaken: 0,
+    phase2DamageTaken: 0,
+    hadYinYangInFight: false,
+    tookNonD6: false,
+    healedAtCamp: false,
+    riskEventsTaken: 0,
+    campPicksLeft: 1,
+    campUsedActions: [],
     turnNum: 1,
     nextDieId,
+    nextSplitGroup: 1,
+    splitHitsThisTurn: {},
     dice: startDice,
-    skills: [...cls.skills],
+    specials: [...cls.specials],
     relics: startRelics,
     phase: "NEED_ROLL", // "NEED_ROLL" | "ROLLING" | "SOLVE" | "REWARD" | "FORK" | "EVENT" | "CAMP" | "OVER"
     hand: [],
-    enemy: null,
-    seenActs: [1]
+    enemy: null
   };
 
   meta.runsPlayed = (meta.runsPlayed || 0) + 1;
@@ -599,7 +890,8 @@ function resumeSavedRun() {
   arena.setAct(act);
   arena.setRuneRadiusScale(getRuneScale(meta, run.relics));
   if (run.enemy) {
-    stage2d.setBattleMode(run.act, run.enemy);
+    stage2d.setBattleMode(run.act, run.enemy, !!run.enemy.inPhase2);
+    if (run.enemy.inPhase2) arena.setGravity(-20);
     audio.setMusicTheme(run.enemy.isBoss ? "boss" : "dungeon");
   }
   arena.setDicePool(run.dice);
@@ -611,7 +903,7 @@ function resumeSavedRun() {
     selectFirstUnusedDie();
     arena.showBadges(run.hand);
   } else if (run.phase === "REWARD") {
-    openRewardModal(run.enemy && (run.enemy.isBoss || run.enemy.isElite));
+    openRewardModal(run.enemy && run.enemy.isBoss, run.enemy && run.enemy.isElite);
   } else if (run.phase === "FORK") {
     openRoomForkModal();
   } else if (run.phase === "CAMP") {
@@ -640,13 +932,13 @@ function enterRunScreen() {
 
 function pickEnemyForRoom(actId, kind) {
   const pool = ENEMIES[actId] || ENEMIES[1];
-  if (kind === "boss") return cloneEnemy(pool.boss);
+  if (kind === "boss") return cloneEnemy(pool.boss, actId, run.seals);
   if (kind === "elite") {
     const e = pool.elites[Math.floor(Math.random() * pool.elites.length)];
-    return cloneEnemy(e);
+    return cloneEnemy(e, actId, run.seals);
   }
   const m = pool.mobs[Math.floor(Math.random() * pool.mobs.length)];
-  return cloneEnemy(m);
+  return cloneEnemy(m, actId, run.seals);
 }
 
 function enterBattleRoom(roomKind = "mob", isActStart = false) {
@@ -657,13 +949,33 @@ function enterBattleRoom(roomKind = "mob", isActStart = false) {
   run.enemy = pickEnemyForRoom(run.act, roomKind);
   run.phase = "NEED_ROLL";
   run.turnNum = 1;
-  run.shield = 0;
   run.hand = [];
-  run.freeSkillUsedInFight = false;
+  run.freeBossSkillUsed = false;
+  run.freeRerollUsedInFight = false;
   run.freeFlipUsedThisTurn = false;
+  run.echoUsedThisTurn = false;
+  run.bloodstoneUsedInFight = false;
+  run.shieldUsedThisTurn = false;
+  run.fightDamageTaken = 0;
+  run.phase2DamageTaken = 0;
+  run.hadYinYangInFight = false;
+  run.splitHitsThisTurn = {};
   selectedHandIdx = -1;
 
-  stage2d.setBattleMode(run.act, run.enemy);
+  // Стартовый Щит на 1-й ход (Таверна ур. 3 + Алтарь sustain A)
+  run.shield = ((meta.buildings.tavern || 0) >= 3 ? 2 : 0) + (meta.altar.sustain === "a" ? 2 : 0);
+
+  // Реликвия Точильный Камень: в начале боя снимает 1 Броню со случайного слота
+  if (run.relics.includes("whetstone")) {
+    const armored = [...run.enemy.slots, ...run.enemy.attacks].filter((s) => s.armor > 0);
+    if (armored.length > 0) {
+      const pick = armored[Math.floor(Math.random() * armored.length)];
+      pick.armor = Math.max(0, pick.armor - 1);
+      showToast("Точильный Камень сбил 1 слой Брони!");
+    }
+  }
+
+  stage2d.setBattleMode(run.act, run.enemy, false);
   arena.setAct(act);
   arena.setRuneRadiusScale(getRuneScale(meta, run.relics));
   arena.setDicePool(run.dice);
@@ -674,30 +986,38 @@ function enterBattleRoom(roomKind = "mob", isActStart = false) {
   } else if (run.enemy.isBoss && DM_LINES.bossEnter[run.act]) {
     dm.saySequence(DM_LINES.bossEnter[run.act]);
   } else if (run.enemy.isElite) {
-    dm.say(`Ого, элитный противник — ${run.enemy.name}! Не пропусти красные слоты, награда того стоит.`, "boss", true);
+    dm.say(`Элитный враг — ${run.enemy.name}! Смотри на полосу атак и не скупись на Щит.`, "boss", true);
   }
 
+  checkBuildAndRunAchievements();
   storage.saveRun(run);
   renderBattleUI();
 }
 
 // =========================================================================
-// 7. БОЙ: БРОСОК, МАНИПУЛЯЦИИ НАВЫКАМИ, ЗАКРЫТИЕ СЛОТОВ, ХОД ВРАГА
+// 8. БОЕВАЯ ФАЗА: БРОСОК, БАЗОВЫЕ + СПЕЦНАВЫКИ, СЛОТЫ И АТАКИ, ХОД ВРАГА
 // =========================================================================
 function selectFirstUnusedDie() {
   if (!run || !Array.isArray(run.hand)) {
     selectedHandIdx = -1;
     return;
   }
-  const idx = run.hand.findIndex((d) => !d.used);
-  selectedHandIdx = idx;
+  selectedHandIdx = run.hand.findIndex((d) => !d.used);
 }
 
 function getEffectiveSkillCost(skillId) {
-  const sk = SKILLS[skillId];
+  const sk = ALL_SKILLS[skillId];
   if (!sk) return 99;
-  if (skillId === "flip" && run.relics.includes("free_flip") && !run.freeFlipUsedThisTurn) return 0;
-  if (sk.cost === 1 && (meta.buildings.shrine || 0) >= 4 && !run.freeSkillUsedInFight) return 0;
+  const cls = CLASS_BY_ID[run.classId] || CLASSES[0];
+  if (skillId === "flip" && (cls.freeFlipPassive || run.relics.includes("free_flip")) && !run.freeFlipUsedThisTurn) {
+    return 0;
+  }
+  if (skillId === "reroll" && meta.altar.trick === "b" && !run.freeRerollUsedInFight) {
+    return 0;
+  }
+  if (sk.cost === 1 && (meta.buildings.shrine || 0) >= 3 && run.enemy && run.enemy.isBoss && !run.freeBossSkillUsed) {
+    return 0;
+  }
   return sk.cost;
 }
 
@@ -725,21 +1045,48 @@ function handleBattleRollComplete(outcomes) {
   clearTimeout(watchdogTimer);
   if (!run || run.phase !== "ROLLING") return;
 
-  const cls = CLASSES.find((c) => c.id === run.classId) || CLASSES[0];
-  let focusGain = getBaseFocus(meta, cls, run.relics) + (run.carryFocus || 0) + (run.bonusNextFocus || 0);
+  const cls = CLASS_BY_ID[run.classId] || CLASSES[0];
+  let focusGain = getBaseFocus(meta, cls) + (run.carryFocus || 0) + (run.bonusNextFocus || 0);
+  if (run.turnNum === 1) {
+    if ((meta.buildings.shrine || 0) >= 4) focusGain += 1;
+    if (run.relics.includes("focus_lens")) focusGain += 1;
+  }
   run.carryFocus = 0;
   run.bonusNextFocus = 0;
 
   let ones = 0;
+  let hasMax = false;
+  let allInRune = outcomes.length >= 3;
+  let quartzTriggered = false;
+  let luckyOneDone = false;
+  let altarOneDone = false;
   const valCounts = new Map();
 
   run.hand = outcomes.map((o, i) => {
-    if (o.inRune) focusGain += o.material === "quartz" ? 2 : 1;
+    if (o.inRune) {
+      focusGain += 1;
+      if (o.material === "quartz" && !quartzTriggered) {
+        focusGain += 1;
+        quartzTriggered = true;
+      }
+    } else {
+      allInRune = false;
+    }
+
     if (o.value === 1) {
       ones++;
-      if (run.relics.includes("lucky_one")) focusGain += 2;
+      if (run.relics.includes("lucky_one") && !luckyOneDone) {
+        focusGain += 2;
+        luckyOneDone = true;
+      }
+      if (meta.altar.circle === "b" && !altarOneDone) {
+        focusGain += 1;
+        altarOneDone = true;
+      }
     }
+    if (o.value === o.maxVal) hasMax = true;
     valCounts.set(o.value, (valCounts.get(o.value) || 0) + 1);
+
     return {
       uid: `d_${run.turnNum}_${i}`,
       dieId: o.dieId,
@@ -749,26 +1096,41 @@ function handleBattleRollComplete(outcomes) {
       maxVal: o.maxVal,
       inRune: o.inRune,
       used: false,
-      isPhantom: false
+      isPhantom: false,
+      tempered: false,
+      splitPierce: false,
+      flippedFromOne: false,
+      splitGroup: 0
     };
   });
 
+  // Ачивки на бросок
+  if (ones >= 3) unlockAchievement("cursed_table");
+  if (allInRune) unlockAchievement("perfect_storm");
+  if (ones >= 1 && hasMax) run.hadYinYangInFight = true;
+
   const hasPair = [...valCounts.values()].some((c) => c >= 2);
   if (hasPair && run.relics.includes("twin_dice")) {
-    focusGain += 2;
-    showToast("Зеркало Пар: +2 Фокуса!");
+    focusGain += 1;
+    showToast("Зеркало Пар: +1 Фокус!");
   }
 
-  run.focus = Math.min(getFocusCap(meta), focusGain);
+  // Фаза II Финального Босса: выжигает 1 Фокус каждый ход!
+  if (run.enemy && run.enemy.inPhase2) {
+    focusGain = Math.max(0, focusGain - 1);
+  }
+
+  run.focus = Math.min(getFocusCap(meta, run.seals), focusGain);
   run.freeFlipUsedThisTurn = false;
+  run.echoUsedThisTurn = false;
+  run.shieldUsedThisTurn = false;
+  run.splitHitsThisTurn = {};
   run.phase = "SOLVE";
   selectFirstUnusedDie();
 
   arena.showBadges(run.hand);
   if (ones >= 2 && run.focus === 0) {
     dm.sayFromPool(DM_LINES.rolledOnesNoFocus, "mock", false);
-  } else if (hasPair && Math.random() < 0.35) {
-    dm.sayFromPool(DM_LINES.rolledPair, "narrative", false);
   }
 
   storage.saveRun(run);
@@ -783,9 +1145,7 @@ function handleSingleRerollComplete(outcome) {
     target.value = outcome.value;
     target.inRune = outcome.inRune;
     target.used = false;
-    if (outcome.value === 1 && run.relics.includes("lucky_one")) {
-      run.focus = Math.min(getFocusCap(meta), run.focus + 2);
-    }
+    target.flippedFromOne = false;
   }
   run.phase = "SOLVE";
   arena.showBadges(run.hand);
@@ -797,7 +1157,7 @@ function useSkill(skillId) {
   if (!run || run.phase !== "SOLVE" || selectedHandIdx < 0) return;
   const die = run.hand[selectedHandIdx];
   if (!die || die.used) return;
-  const sk = SKILLS[skillId];
+  const sk = ALL_SKILLS[skillId];
   if (!sk) return;
 
   const cost = getEffectiveSkillCost(skillId);
@@ -806,29 +1166,36 @@ function useSkill(skillId) {
     return;
   }
 
-  // Проверка применимости навыка перед списанием Фокуса
-  if (skillId === "nudge_up" && die.value >= die.maxVal) {
+  // Проверки применимости до списания Фокуса
+  if ((skillId === "nudge_up" || skillId === "boost2") && die.value >= die.maxVal) {
     showToast("Уже максимальная грань!");
+    return;
+  }
+  if (skillId === "surge" && die.value >= die.maxVal + 1) {
+    showToast("Выше +1 сверх максимума поднять нельзя!");
     return;
   }
   if (skillId === "nudge_down" && die.value <= 1) {
     showToast("Ниже 1 опустить нельзя!");
     return;
   }
-  if (skillId === "boost2" && die.value >= die.maxVal) {
-    showToast("Уже максимальная грань!");
+  if (skillId === "split" && die.value < 4) {
+    showToast("Для Раскола нужна грань 4 или выше!");
     return;
   }
-  if (skillId === "split" && die.value < 2) {
-    showToast("Единицу расколоть нельзя!");
+  if (skillId === "temper" && die.tempered) {
+    showToast("Кость уже закалена на этот ход!");
     return;
   }
 
-  // Списываем стоимость и флаги бесплатных применений
-  if (skillId === "flip" && run.relics.includes("free_flip") && !run.freeFlipUsedThisTurn) {
+  // Списываем стоимость или бесплатный флаг
+  const cls = CLASS_BY_ID[run.classId] || CLASSES[0];
+  if (skillId === "flip" && (cls.freeFlipPassive || run.relics.includes("free_flip")) && !run.freeFlipUsedThisTurn) {
     run.freeFlipUsedThisTurn = true;
-  } else if (sk.cost === 1 && (meta.buildings.shrine || 0) >= 4 && !run.freeSkillUsedInFight) {
-    run.freeSkillUsedInFight = true;
+  } else if (skillId === "reroll" && meta.altar.trick === "b" && !run.freeRerollUsedInFight) {
+    run.freeRerollUsedInFight = true;
+  } else if (sk.cost === 1 && (meta.buildings.shrine || 0) >= 3 && run.enemy && run.enemy.isBoss && !run.freeBossSkillUsed) {
+    run.freeBossSkillUsed = true;
   } else {
     run.focus -= cost;
   }
@@ -841,17 +1208,31 @@ function useSkill(skillId) {
     die.value = Math.max(1, die.value - 1);
   } else if (skillId === "boost2") {
     die.value = Math.min(die.maxVal, die.value + 2);
+  } else if (skillId === "surge") {
+    die.value = Math.min(die.maxVal + 1, die.value + 3);
+    showToast(`Форсаж: грань стала ${die.value}!`);
+  } else if (skillId === "temper") {
+    die.tempered = true;
+    showToast("Закалка: кость пробивает до 2 слоёв Брони!");
+  } else if (skillId === "ace") {
+    die.value = die.maxVal;
+    die.tempered = true;
+    showToast(`Карманный Туз: [${die.maxVal}] + Пробитие II!`);
   } else if (skillId === "flip") {
     const wasOne = die.value === 1;
     die.value = Math.max(1, Math.min(die.maxVal, die.maxVal + 1 - die.value));
-    if (wasOne && die.value >= 6) {
+    if (wasOne && die.value === die.maxVal) {
+      die.flippedFromOne = true;
       dm.sayFromPool(DM_LINES.flipOneToSix, "hype", false);
     }
   } else if (skillId === "split") {
     const v = die.value;
-    const a = Math.ceil(v / 2);
-    const b = Math.floor(v / 2);
+    const gid = run.nextSplitGroup++;
+    const a = Math.min(die.maxVal, Math.ceil(v / 2) + 1);
+    const b = Math.min(die.maxVal, Math.floor(v / 2) + 1);
     die.value = a;
+    die.splitPierce = true;
+    die.splitGroup = gid;
     run.hand.splice(selectedHandIdx + 1, 0, {
       uid: `ph_${Date.now()}_${Math.random()}`,
       dieId: -1,
@@ -861,9 +1242,14 @@ function useSkill(skillId) {
       maxVal: die.maxVal,
       inRune: false,
       used: false,
-      isPhantom: true
+      isPhantom: true,
+      tempered: false,
+      splitPierce: true,
+      flippedFromOne: false,
+      splitGroup: gid
     });
     if (v >= 6) dm.sayFromPool(DM_LINES.splitSix, "hype", false);
+    showToast(`Раскол: [${a}] и [${b}] с Пробитием I!`);
   } else if (skillId === "clone") {
     run.hand.splice(selectedHandIdx + 1, 0, {
       uid: `cl_${Date.now()}_${Math.random()}`,
@@ -874,7 +1260,11 @@ function useSkill(skillId) {
       maxVal: die.maxVal,
       inRune: false,
       used: false,
-      isPhantom: true
+      isPhantom: true,
+      tempered: die.tempered,
+      splitPierce: die.splitPierce,
+      flippedFromOne: false,
+      splitGroup: 0
     });
     showToast(`Отражение: копия [${die.value}] готова!`);
   } else if (skillId === "reroll") {
@@ -890,7 +1280,6 @@ function useSkill(skillId) {
       }, 3600);
       return;
     } else {
-      // Переброс временной фантомной кости
       die.value = Math.floor(Math.random() * die.maxVal) + 1;
     }
   }
@@ -900,33 +1289,42 @@ function useSkill(skillId) {
   renderBattleUI();
 }
 
-function applyDieToSlot(slotIdx) {
+function applyDieToTarget(targetType, targetIdx) {
   if (!run || run.phase !== "SOLVE" || selectedHandIdx < 0) return;
   const die = run.hand[selectedHandIdx];
-  const slot = run.enemy && run.enemy.slots[slotIdx];
+  const isAtk = targetType === "attack";
+  const slot = run.enemy && (isAtk ? run.enemy.attacks[targetIdx] : run.enemy.slots[targetIdx]);
   if (!die || die.used || !slot || slot.done) return;
 
-  if (!canDieHitSlot(die, slot)) {
+  if (isDieForbidden(die, run.enemy)) {
     audio.haptic("light");
-    showToast(`Грань ${die.value} не подходит под слот ${formatSlotCondition(slot)}. Попробуй навыки!`);
+    showToast(`Мастер запретил цифру [${run.enemy.phase2Forbidden}] на этот ход! Измени грань навыком.`);
     return;
   }
 
-  // Расходуем кость
+  if (!canDieHitSlot(die, slot, run.enemy)) {
+    audio.haptic("light");
+    showToast(`Грань ${die.value} не подходит под ${formatSlotCondition(slot)}. Подкрути навыком!`);
+    return;
+  }
+
+  if (die.type === "d36") unlockAchievement("beyond_geo");
+
   die.used = true;
   if (!die.isPhantom) arena.markDieUsed(die.dieId, true);
 
-  const pierce = diePiercesArmor(die, run.relics);
+  const prevArmor = slot.armor || 0;
+  const pierce = getDieArmorPierce(die, run.relics, meta.altar);
   let closedSlot = false;
 
   if (slot.kind === "sum") {
-    let power = die.value + (die.material === "obsidian" ? 3 : 0);
-    if (slot.armor && !pierce) {
-      slot.armor = false;
-      stage2d.triggerSlotHit({ text: "🛡 БРОНЯ СБИТА", color: "#93c5fd", heavy: false });
-      audio.playSlotBreak(false);
+    const power = die.value + (die.material === "obsidian" ? 2 : 0);
+    if (prevArmor > pierce) {
+      slot.armor = Math.max(0, prevArmor - Math.max(1, pierce));
+      stage2d.triggerSlotHit({ text: "🛡 БРОНЯ ТРЕСНУЛА", color: "#93c5fd", heavy: false });
+      audio.playArmorCrack();
     } else {
-      slot.armor = false;
+      slot.armor = 0;
       slot.rem = Math.max(0, slot.rem - power);
       if (slot.rem <= 0) {
         slot.done = true;
@@ -940,58 +1338,70 @@ function applyDieToSlot(slotIdx) {
       audio.playSlotBreak(closedSlot);
     }
   } else {
-    if (slot.armor && !pierce) {
-      slot.armor = false;
-      stage2d.triggerSlotHit({ text: "🛡 БРОНЯ СБИТА", color: "#93c5fd", heavy: false });
-      audio.playSlotBreak(false);
+    if (prevArmor > pierce) {
+      slot.armor = Math.max(0, prevArmor - Math.max(1, pierce));
+      stage2d.triggerSlotHit({ text: "🛡 −1 БРОНЯ", color: "#93c5fd", heavy: false });
+      audio.playArmorCrack();
     } else {
-      slot.armor = false;
+      slot.armor = 0;
       slot.done = true;
       closedSlot = true;
+      if (prevArmor >= 2) unlockAchievement("anvil_crush");
       stage2d.triggerSlotHit({
-        text: slot.threat > 0 ? "УГРОЗА СНЯТА!" : "ПРОБИТО!",
-        color: slot.threat > 0 ? "#fde047" : "#6ee7b7",
-        heavy: slot.threat > 0 || pierce
+        text: isAtk ? "АТАКА СБИТА!" : "ПРОБИТО!",
+        color: isAtk ? "#fde047" : "#6ee7b7",
+        heavy: isAtk || prevArmor >= 2
       });
-      audio.playSlotBreak(slot.threat > 0);
+      audio.playSlotBreak(isAtk);
     }
   }
 
-  // --- ЭФФЕКТЫ МАТЕРИАЛОВ И РЕЛИКВИЙ ПРИ УДАРЕ ---
+  // Ачивки при закрытии слота
+  if (closedSlot && isAtk && die.flippedFromOne) {
+    unlockAchievement("rags_riches");
+  }
+  if (closedSlot && die.splitGroup > 0) {
+    run.splitHitsThisTurn[die.splitGroup] = (run.splitHitsThisTurn[die.splitGroup] || 0) + 1;
+    if (run.splitHitsThisTurn[die.splitGroup] >= 2) unlockAchievement("clean_split");
+  }
+
+  // --- ЭФФЕКТЫ МАТЕРИАЛОВ И РЕЛИКВИЙ ---
   if (die.material === "meteor") {
     let stripped = 0;
-    run.enemy.slots.forEach((s) => {
-      if (!s.done && s.armor) { s.armor = false; stripped++; }
+    [...run.enemy.slots, ...run.enemy.attacks].forEach((s) => {
+      if (!s.done && s.armor > 0) { s.armor -= 1; stripped++; }
     });
-    if (stripped > 0) showToast("Метеорит: вся броня врага расколота!");
+    if (stripped > 0) showToast("Метеорит снял Броню со всех слотов!");
   }
 
   if (die.material === "amber" && closedSlot) {
-    run.gold += 4;
-    showToast("Янтарь: +4 🪙");
+    run.gold += 5;
+    showToast("Янтарь: +5 🪙");
+    checkBuildAndRunAchievements();
   }
 
-  if (die.material === "bloodstone" && closedSlot && slot.threat > 0) {
+  if (die.material === "bloodstone" && closedSlot && isAtk && !run.bloodstoneUsedInFight) {
+    run.bloodstoneUsedInFight = true;
     run.hp = Math.min(run.maxHp, run.hp + 2);
     showToast("Гелиотроп: +2 ❤️");
   }
 
   if (die.material === "ruby" && closedSlot) {
-    // Рикошет: сбивает 1 броню или снимает 3 с открытой Суммы
+    const armS = run.enemy.slots.find((s) => !s.done && s.armor > 0);
     const sumS = run.enemy.slots.find((s) => !s.done && s.kind === "sum");
-    const armS = run.enemy.slots.find((s) => !s.done && s.armor);
     if (armS) {
-      armS.armor = false;
-      showToast("Рубин (Рикошет): броня соседа сбита!");
+      armS.armor -= 1;
+      showToast("Рубин (Рикошет): −1 Броня соседа!");
     } else if (sumS) {
       sumS.rem = Math.max(0, sumS.rem - 3);
       if (sumS.rem <= 0) sumS.done = true;
-      showToast("Рубин (Рикошет): −3 к Сумме!");
+      showToast("Рубин (Рикошет): −3 к «Сумме»!");
     }
   }
 
-  if (closedSlot && slot.threat > 0 && run.relics.includes("echo_spark")) {
-    run.focus = Math.min(getFocusCap(meta), run.focus + 1);
+  if (closedSlot && isAtk && run.relics.includes("echo_spark") && !run.echoUsedThisTurn) {
+    run.echoUsedThisTurn = true;
+    run.focus = Math.min(getFocusCap(meta, run.seals), run.focus + 1);
   }
 
   if (die.value >= 6 && run.relics.includes("six_fury")) {
@@ -1005,8 +1415,17 @@ function applyDieToSlot(slotIdx) {
   selectFirstUnusedDie();
   arena.showBadges(run.hand);
 
-  // Проверка полной победы над монстром!
+  // Проверка закрытия всех постоянных слотов врага!
   if (run.enemy.slots.every((s) => s.done)) {
+    const allDiceUsed = run.hand.every((h) => h.used);
+    if (allDiceUsed && run.focus === 0) unlockAchievement("precision");
+
+    // ПЕРЕХОД В ФАЗУ II ФИНАЛЬНОГО БОССА (ЭФФЕКТ АИДА!)
+    if (run.enemy.hasPhase2 && !run.enemy.inPhase2) {
+      triggerFinalBossPhase2();
+      return;
+    }
+
     handleEnemyDefeated();
     return;
   }
@@ -1015,18 +1434,64 @@ function applyDieToSlot(slotIdx) {
   renderBattleUI();
 }
 
+function triggerFinalBossPhase2() {
+  const extraArmor = run.seals.includes("seal_armor");
+  const atkTemplates = FINAL_BOSS_PHASE2.attacks.map((a) => ({ ...a }));
+  if (run.seals.includes("seal_master")) {
+    atkTemplates.push({ kind: "odd", v: 0, dmg: 4, armor: 0 });
+  }
+
+  run.enemy.inPhase2 = true;
+  run.enemy.name = FINAL_BOSS_PHASE2.name;
+  run.enemy.trait = FINAL_BOSS_PHASE2.trait;
+  run.enemy.slots = buildSlotsArray(FINAL_BOSS_PHASE2.slots, 6, extraArmor, true);
+  run.enemy.attackTemplates = atkTemplates;
+  run.enemy.attacks = buildAttackSlots(atkTemplates, 1, run.seals);
+  run.enemy.phase2Forbidden = Math.floor(Math.random() * 6) + 1;
+
+  run.turnNum = 1;
+  run.phase2DamageTaken = 0;
+  run.shield = 0;
+  run.shieldUsedThisTurn = false;
+  run.focus = 0;
+  run.hand = [];
+  selectedHandIdx = -1;
+  run.phase = "NEED_ROLL";
+
+  audio.playPhaseShift();
+  stage2d.triggerPhaseShift();
+  arena.setGravity(-20);
+  arena.celebrateBurst();
+  arena.resetAllUsed();
+  arena.clearBadges();
+  dm.saySequence(DM_LINES.finalBossPhase2);
+
+  storage.saveRun(run);
+  renderBattleUI();
+}
+
 function sendSelectedDieToShield() {
   if (!run || run.phase !== "SOLVE" || selectedHandIdx < 0) return;
+  if (run.shieldUsedThisTurn) {
+    showToast("В Щит можно вложить максимум 1 кость за ход!");
+    return;
+  }
   const die = run.hand[selectedHandIdx];
   if (!die || die.used) return;
+  if (isDieForbidden(die, run.enemy)) {
+    showToast(`Цифра [${run.enemy.phase2Forbidden}] запрещена Мастером на этот ход!`);
+    return;
+  }
 
-  const power = getDieShieldPower(die, run.relics);
+  const cls = CLASS_BY_ID[run.classId] || CLASSES[0];
+  const power = getDieShieldPower(die, cls, run.relics, meta.altar);
   die.used = true;
+  run.shieldUsedThisTurn = true;
   if (!die.isPhantom) arena.markDieUsed(die.dieId, true);
 
   run.shield = (run.shield || 0) + power;
   audio.playShield();
-  showToast(`🛡 Щит усилен на +${power}!`);
+  showToast(`🛡 Щит усилен на +${power}! (лимит 1 кость/ход)`);
   selectFirstUnusedDie();
   arena.showBadges(run.hand);
   storage.saveRun(run);
@@ -1035,32 +1500,47 @@ function sendSelectedDieToShield() {
 
 function getIncomingThreat() {
   if (!run || !run.enemy) return 0;
-  return run.enemy.slots.reduce((acc, s) => acc + (!s.done ? s.threat || 0 : 0), 0);
+  return run.enemy.attacks.reduce((acc, a) => acc + (!a.done ? a.dmg : 0), 0);
+}
+
+function getProjectedNetDamage() {
+  const raw = getIncomingThreat();
+  const blocked = Math.min(raw, run.shield || 0);
+  let net = Math.max(0, raw - blocked);
+  // Печать Ярости (I): на Элитах/Боссах открытая атака пробивает минимум 1 урон сквозь Щит!
+  if (raw > 0 && net === 0 && run.seals.includes("seal_dmg") && run.enemy && (run.enemy.isBoss || run.enemy.isElite)) {
+    net = 1;
+  }
+  // Печать Мастера (IV): неиспользованные «1» в руке на Элитах/Боссах ранят игрока!
+  if (run.seals.includes("seal_master") && run.enemy && (run.enemy.isBoss || run.enemy.isElite)) {
+    const cursedOnes = (run.hand || []).filter((h) => !h.used && h.value === 1).length;
+    net += cursedOnes;
+  }
+  return { raw, blocked, net };
 }
 
 function endPlayerTurn() {
   if (!run || run.phase !== "SOLVE") return;
 
-  // Перенос Фокуса от реликвии Хладнокровие
   if (run.relics.includes("calm_mind") && run.focus > 0) {
-    run.carryFocus = Math.min(3, run.focus);
+    run.carryFocus = Math.min(2, run.focus);
   } else {
     run.carryFocus = 0;
   }
 
-  const rawThreat = getIncomingThreat();
-  const blocked = Math.min(rawThreat, run.shield || 0);
-  const netDmg = Math.max(0, rawThreat - blocked);
+  const { raw, blocked, net } = getProjectedNetDamage();
+  if (blocked >= 5) unlockAchievement("iron_wall");
 
-  if (rawThreat > 0) {
-    if (netDmg > 0) {
-      run.hp = Math.max(0, run.hp - netDmg);
+  if (raw > 0 || net > 0) {
+    if (net > 0) {
+      run.hp = Math.max(0, run.hp - net);
+      run.fightDamageTaken += net;
+      if (run.enemy && run.enemy.inPhase2) run.phase2DamageTaken += net;
       audio.playEnemyHit();
-      stage2d.triggerEnemyAttack(`−${netDmg} ❤️`);
+      stage2d.triggerEnemyAttack(`−${net} ❤️`);
       arena.addShake(0.18);
       dm.sayFromPool(DM_LINES.tookDamage, "mock", false);
 
-      // Реликвия Шипастая Броня
       if (run.relics.includes("thorns")) {
         const sumS = run.enemy.slots.find((s) => !s.done && s.kind === "sum");
         if (sumS) {
@@ -1075,61 +1555,55 @@ function endPlayerTurn() {
     }
   }
 
-  // Проверка смерти игрока (с учётом воскрешения от Таверны ур. 3!)
   if (run.hp <= 0) {
-    if (run.revivesLeft > 0) {
-      run.revivesLeft -= 1;
-      run.hp = 5;
-      audio.playBuild();
-      dm.say("Таверна ур. 3 спасает шкуру! Трактирщик подкинул флягу — встаёшь с 5 ХП!", "hype", true);
-    } else {
-      finishRun(false);
-      return;
-    }
+    finishRun(false);
+    return;
   }
 
-  // Если Шипастая Броня добила монстра:
+  // Если Шипастая Броня добила монстра
   if (run.enemy.slots.every((s) => s.done)) {
+    if (run.enemy.hasPhase2 && !run.enemy.inPhase2) {
+      triggerFinalBossPhase2();
+      return;
+    }
     handleEnemyDefeated();
     return;
   }
 
-  // Уникальные механики боссов в конце хода!
+  // Уникальные пассивки Боссов в конце хода!
   if (run.enemy.isBoss) {
-    if (run.act === 1 && run.turnNum % 2 === 0) {
-      const brokenThreat = run.enemy.slots.find((s) => s.done && s.threat > 0);
-      if (brokenThreat) {
-        brokenThreat.done = false;
-        dm.sayFromPool(DM_LINES.bossRegen, "boss", false);
-      }
-    } else if (run.act === 2) {
-      const unarmored = run.enemy.slots.find((s) => !s.done && !s.armor);
-      if (unarmored) {
-        unarmored.armor = true;
-        showToast("Костяной Рыцарь поднял Броню на слот!");
+    if (run.act === 2) {
+      const targetS = run.enemy.slots.find((s) => !s.done && s.armor < 2);
+      if (targetS) {
+        targetS.armor += 1;
+        showToast("Костяной Рыцарь поднял +1 Броню!");
       }
     } else if (run.act === 3) {
+      const sumS = run.enemy.slots.find((s) => !s.done && s.kind === "sum");
+      if (sumS) {
+        sumS.rem = Math.min(sumS.v, sumS.rem + 3);
+        showToast("Владыка Болот восстановил +3 к «Сумме»!");
+      }
+    } else if (run.act === 4) {
       run.carryFocus = Math.max(0, run.carryFocus - 1);
-      if (run.turnNum % 2 === 0) {
-        const bt = run.enemy.slots.find((s) => s.done && s.threat > 0);
-        if (bt) {
-          bt.done = false;
-          dm.sayFromPool(DM_LINES.bossRegen, "boss", false);
-        }
+    } else if (run.act === 5 && run.turnNum % 2 === 0) {
+      const targetS = run.enemy.slots.find((s) => !s.done && s.armor < 2);
+      if (targetS) {
+        targetS.armor += 1;
+        showToast("Ледяная печать: +1 Броня на слот!");
       }
-    } else if (run.act === 4 && run.turnNum % 2 === 0) {
-      const anyDone = run.enemy.slots.find((s) => s.done);
-      if (anyDone) {
-        anyDone.done = false;
-        if (anyDone.kind === "sum") anyDone.rem = Math.ceil(anyDone.v * 0.5);
-      }
-      arena.setGravity(run.turnNum % 4 === 0 ? -19 : -38);
-      dm.say("Право Вето Мастера! Один слот вернулся, а гравитация поехала!", "boss", false);
+    } else if (run.act === 6 && run.enemy.inPhase2) {
+      run.enemy.phase2Forbidden = Math.floor(Math.random() * 6) + 1;
+      arena.setGravity(run.turnNum % 2 === 0 ? -36 : -18);
+      showToast(`Право Вето: цифра [${run.enemy.phase2Forbidden}] запрещена на следующий ход!`);
     }
   }
 
+  // Следующий ход: обновляем ЕЖЕХОДНЫЕ слоты атак (с учётом Ярости после 2-го хода!)
   run.turnNum += 1;
+  run.enemy.attacks = buildAttackSlots(run.enemy.attackTemplates, run.turnNum, run.seals);
   run.shield = 0;
+  run.shieldUsedThisTurn = false;
   run.focus = 0;
   run.hand = [];
   selectedHandIdx = -1;
@@ -1144,31 +1618,49 @@ function handleEnemyDefeated() {
   const mon = run.enemy;
   run.kills += 1;
 
-  // Награды: Золото (на забег) + Камень Руин 🪨 + Осколки Грани ✦ (в Заставу!)
-  const guildStoneMul = (meta.buildings.guild || 0) >= 2 ? 1.25 : 1.0;
-  const goldMul = run.relics.includes("gold_tooth") ? 1.4 : 1.0;
+  // Боевые ачивки
+  if (run.turnNum === 1 && !mon.inPhase2) unlockAchievement("blitz");
+  if (mon.isBoss && run.fightDamageTaken === 0) unlockAchievement("untouchable");
+  if (run.hp === 1) unlockAchievement("on_a_thread");
+  if (run.hadYinYangInFight) unlockAchievement("yin_yang");
+  if (mon.inPhase2 && run.phase2DamageTaken === 0) unlockAchievement("break_screen");
 
-  const goldGain = Math.round((mon.isBoss ? 32 : mon.isElite ? 22 : 12) * (1 + (run.act - 1) * 0.35) * goldMul);
-  let stoneGain = Math.round((mon.isBoss ? 7 : mon.isElite ? 5 : 3) * (1 + (run.act - 1) * 0.28) * guildStoneMul);
-  if (run.relics.includes("stone_bag")) stoneGain += 2;
+  // Расчёт наград (с учётом Гильдии, Алтаря, Реликвий и Печатей)
+  const sealMul = 1.0 + getActiveSealBonusPct(run.seals) / 100.0;
+  const eliteAltarMul = (mon.isBoss || mon.isElite) && meta.altar.fates === "a" ? 1.25 : 1.0;
+  const stoneMul = ((meta.buildings.guild || 0) >= 2 ? 1.20 : 1.0) * sealMul * eliteAltarMul;
+  const shardMul = ((meta.buildings.guild || 0) >= 4 ? 1.20 : 1.0) * sealMul * eliteAltarMul;
+  const goldMul = (run.relics.includes("gold_tooth") ? 1.4 : 1.0) * (meta.altar.greed === "b" ? 1.3 : 1.0);
 
-  let shardGain = mon.isBoss ? 4 + run.act * 2 : mon.isElite ? 2 + run.act : (run.act >= 2 ? 1 : 0);
-  if ((mon.isBoss || mon.isElite) && run.relics.includes("shard_eye")) shardGain += 2;
+  const rawGold = (mon.isBoss ? 32 : mon.isElite ? 22 : 12) * (1 + (run.act - 1) * 0.25);
+  const goldGain = Math.round(rawGold * goldMul);
+
+  let rawStone = mon.isBoss ? 6 + run.act : mon.isElite ? 4 + Math.floor(run.act / 2) : 2 + Math.floor(run.act / 3);
+  if (run.relics.includes("stone_bag")) rawStone += 2;
+  const stoneGain = Math.max(1, Math.round(rawStone * stoneMul));
+
+  let rawShards = mon.isBoss ? 3 + run.act : mon.isElite ? 2 + Math.floor(run.act / 2) : (run.act >= 3 ? 1 : 0);
+  if ((mon.isBoss || mon.isElite) && run.relics.includes("shard_eye")) rawShards += 2;
+  const shardGain = Math.round(rawShards * shardMul);
 
   run.gold += goldGain;
   run.earnedStone += stoneGain;
   run.earnedShards += shardGain;
 
-  if (run.relics.includes("vamp_fang")) {
-    run.hp = Math.min(run.maxHp, run.hp + 2);
-  }
+  // Лечение после боя (Клык, Второе Дыхание, Алтарь sustain B)
+  let postHeal = 0;
+  if (run.relics.includes("vamp_fang")) postHeal += 2;
+  if (meta.altar.sustain === "b") postHeal += 1;
+  if (run.relics.includes("second_wind") && run.hp <= 4) postHeal += 3;
+  if (postHeal > 0) run.hp = Math.min(run.maxHp, run.hp + postHeal);
+
+  checkBuildAndRunAchievements();
 
   audio.playKill(mon.isBoss);
   const rewardPopup = shardGain > 0 ? `+${goldGain}🪙 +${stoneGain}🪨 +${shardGain}✦` : `+${goldGain}🪙 +${stoneGain}🪨`;
   stage2d.triggerKill(rewardPopup);
   if (mon.isBoss) arena.celebrateBurst();
 
-  // Живые реплики Мастера
   if (mon.isBoss) {
     if (DM_LINES.bossWin[run.act]) dm.saySequence(DM_LINES.bossWin[run.act]);
   } else if (run.hp <= 3) {
@@ -1177,9 +1669,9 @@ function handleEnemyDefeated() {
     dm.sayFromPool(DM_LINES.oneTurnKill, "mock", false);
   }
 
-  // Финальный Босс Акта IV побеждён!
-  if (mon.isBoss && run.act >= 4) {
-    setTimeout(() => finishRun(true), 950);
+  // Победа над Финальным Боссом Акта VI (обе фазы)!
+  if (mon.isBoss && run.act >= 6) {
+    setTimeout(() => finishRun(true), 1000);
     return;
   }
 
@@ -1188,22 +1680,41 @@ function handleEnemyDefeated() {
   renderBattleUI();
 
   setTimeout(() => {
-    openRewardModal(mon.isBoss || mon.isElite);
+    openRewardModal(mon.isBoss, mon.isElite);
   }, 750);
 }
 
 // =========================================================================
-// 8. НАГРАДЫ ПОСЛЕ БОЯ, РАЗВИЛКИ КОМНАТ, КОСТЁР И СОБЫТИЯ
+// 9. НАГРАДЫ (БЕЗ СПАМА ДОП-КОСТЕЙ!), РАЗВИЛКИ, КОСТЁР И СОБЫТИЯ
 // =========================================================================
-function buildRewardOptions(isBigFight) {
+function buildRewardOptions(isBoss, isElite) {
   const opts = [];
+
+  // ГАРАНТИРОВАННАЯ +1 КОСТЬ ТОЛЬКО НА БОССАХ АКТА II И АКТА IV (3 -> 4 -> 5 макс!)
+  if (isBoss && (run.act === 2 || run.act === 4) && run.dice.length < MAX_DICE) {
+    const unlocked = getUnlockedDiceTypes(meta);
+    let newType = "d6";
+    if (run.act === 2 && unlocked.includes("d8")) newType = "d8";
+    if (run.act === 4 && unlocked.includes("d10")) newType = "d10";
+    const newMat = getUnlockedMatTier(meta) >= 1 ? "iron" : "wood";
+    opts.push({
+      tag: "ТРОФЕЙ БОССА • НОВАЯ КОСТЬ",
+      title: `+1 кость ${DICE_META[newType].label} (${MATERIAL_META[newMat].name})`,
+      desc: "Расширяет твой боевой мешочек! Новые кости выпадают только с ключевых Боссов.",
+      accent: "#6ee7b7",
+      apply: () => {
+        if (newType !== "d6") run.tookNonD6 = true;
+        run.dice.push({ id: run.nextDieId++, type: newType, material: newMat });
+      }
+    });
+  }
 
   // 1. Реликвия
   const availRelics = RELICS.filter((r) => !run.relics.includes(r.id));
   if (availRelics.length > 0) {
     const r = availRelics[Math.floor(Math.random() * availRelics.length)];
     opts.push({
-      tag: isBigFight ? "РЕДКАЯ РЕЛИКВИЯ" : "РЕЛИКВИЯ",
+      tag: isBoss || isElite ? "РЕДКАЯ РЕЛИКВИЯ" : "РЕЛИКВИЯ",
       title: r.name,
       desc: r.desc,
       accent: r.color,
@@ -1214,61 +1725,60 @@ function buildRewardOptions(isBigFight) {
     });
   }
 
-  // 2. Кость (новая или смена многогранника по уровню Башни)
+  // 2. Огранка граней (по уровню Башни; 4D Тессеракт — макс. 1 за забег и с Акта 4+!)
   const unlockedTypes = getUnlockedDiceTypes(meta);
-  if (run.dice.length < MAX_DICE && (run.dice.length < 4 || Math.random() < 0.5)) {
-    const pickType = unlockedTypes[Math.floor(Math.random() * unlockedTypes.length)] || "d6";
+  const has4D = run.dice.some((d) => d.type === "d36");
+  const faceOrder = ["d6", "d8", "d10", "d12", "d20", "d36"];
+  const upgradeable = run.dice.find((d) => {
+    const ci = faceOrder.indexOf(d.type);
+    if (ci < 0 || ci >= faceOrder.length - 1) return false;
+    const nxt = faceOrder[ci + 1];
+    if (!unlockedTypes.includes(nxt)) return false;
+    if (nxt === "d36" && (has4D || run.act < 4 || !(isBoss || isElite))) return false;
+    return true;
+  });
+  if (upgradeable) {
+    const nxt = faceOrder[faceOrder.indexOf(upgradeable.type) + 1];
     opts.push({
-      tag: "НОВАЯ КОСТЬ",
-      title: `+1 кость ${DICE_META[pickType].label} (Дуб)`,
-      desc: DICE_META[pickType].desc,
-      accent: "#6ee7b7",
+      tag: nxt === "d36" ? "ЗАПРЕТНАЯ ОГРАНКА" : "ОГРАНКА КОСТИ",
+      title: `${DICE_META[upgradeable.type].label} → ${DICE_META[nxt].label}`,
+      desc: DICE_META[nxt].desc,
+      accent: nxt === "d36" ? "#e879f9" : "#c084fc",
       apply: () => {
-        run.dice.push({ id: run.nextDieId++, type: pickType, material: "wood" });
+        if (nxt !== "d6") run.tookNonD6 = true;
+        upgradeable.type = nxt;
       }
     });
-  } else {
-    // Превратить одну из d6 в старший открытый многогранник (или добавить d6 если Башня 0)
-    const upgradeable = run.dice.find((d) => d.type === "d6" && unlockedTypes.length > 1);
-    const higher = unlockedTypes.filter((t) => t !== "d6");
-    if (upgradeable && higher.length > 0) {
-      const targetT = higher[Math.floor(Math.random() * higher.length)];
+  } else if (unlockedTypes.includes("d4") && !run.dice.some((d) => d.type === "d4") && Math.random() < 0.35) {
+    const target = run.dice.find((d) => d.type === "d6");
+    if (target) {
       opts.push({
         tag: "ОГРАНКА КОСТИ",
-        title: `Кость d6 → ${DICE_META[targetT].label}`,
-        desc: DICE_META[targetT].desc,
-        accent: "#c084fc",
+        title: "d6 → d4 (Снайпер)",
+        desc: DICE_META.d4.desc,
+        accent: "#67e8f9",
         apply: () => {
-          upgradeable.type = targetT;
-        }
-      });
-    } else if (run.dice.length < MAX_DICE) {
-      opts.push({
-        tag: "НОВАЯ КОСТЬ",
-        title: "+1 кость d6 (Дуб)",
-        desc: "Больше костей — легче закрывать слоты врага за один ход.",
-        accent: "#6ee7b7",
-        apply: () => {
-          run.dice.push({ id: run.nextDieId++, type: "d6", material: "wood" });
+          run.tookNonD6 = true;
+          target.type = "d4";
         }
       });
     }
   }
 
-  // 3. Перековка материала (с учётом уровня Кузницы Заставы) ИЛИ новый продвинутый навык
+  // 3. Перековка материала (по уровню Кузницы) ИЛИ Спецнавык (в 3 отдельных слота, НЕ затирая +1/-1!)
   const maxMatTier = getUnlockedMatTier(meta);
   const reforgeCand = run.dice.find((d) => {
     const nexts = (MATERIAL_META[d.material] && MATERIAL_META[d.material].next) || [];
     return nexts.some((nk) => (MATERIAL_META[nk].tier || 0) <= maxMatTier);
   });
+  const availSpecs = Object.keys(SPECIAL_SKILLS).filter((sid) => !run.specials.includes(sid));
 
-  const advSkills = ["boost2", "split", "clone"].filter((sid) => !run.skills.includes(sid));
-  if (reforgeCand && (advSkills.length === 0 || Math.random() < 0.6)) {
+  if (opts.length < 3 && reforgeCand && (availSpecs.length === 0 || Math.random() < 0.55)) {
     const validNext = MATERIAL_META[reforgeCand.material].next.filter((nk) => MATERIAL_META[nk].tier <= maxMatTier);
     const targetMat = validNext[Math.floor(Math.random() * validNext.length)];
     const tm = MATERIAL_META[targetMat];
     opts.push({
-      tag: "ПЕРЕКОВКА",
+      tag: `ПЕРЕКОВКА (ТИР ${tm.tier})`,
       title: `${DICE_META[reforgeCand.type].label} → ${tm.name}`,
       desc: tm.desc,
       accent: tm.swatch === "#1c1c29" ? "#ffd86e" : tm.swatch,
@@ -1276,23 +1786,24 @@ function buildRewardOptions(isBigFight) {
         reforgeCand.material = targetMat;
       }
     });
-  } else if (advSkills.length > 0) {
-    const sid = advSkills[Math.floor(Math.random() * advSkills.length)];
-    const sk = SKILLS[sid];
+  } else if (opts.length < 3 && availSpecs.length > 0) {
+    const sid = availSpecs[Math.floor(Math.random() * availSpecs.length)];
+    const sk = SPECIAL_SKILLS[sid];
+    const willReplace = run.specials.length >= MAX_SPECIAL_SKILLS;
+    const repName = willReplace ? SPECIAL_SKILLS[run.specials[MAX_SPECIAL_SKILLS - 1]].name : "";
     opts.push({
-      tag: "НОВЫЙ НАВЫК",
+      tag: "СПЕЦНАВЫК",
       title: `${sk.name} (${sk.cost}✦)`,
-      desc: `${sk.desc} (Заменит базовый «Сдвиг −1» или «Докрутку»).`,
+      desc: sk.desc + (willReplace ? ` (Заменит «${repName}»; +1/−1 не трогаются)` : " (Добавится в свободный спец-слот!)"),
       accent: sk.color,
       apply: () => {
-        const repIdx = run.skills.indexOf("nudge_down");
-        if (repIdx >= 0) run.skills[repIdx] = sid;
-        else run.skills[0] = sid;
+        if (run.specials.length < MAX_SPECIAL_SKILLS) run.specials.push(sid);
+        else run.specials[MAX_SPECIAL_SKILLS - 1] = sid;
       }
     });
   }
 
-  // Гарантированный 3-й вариант (Привал + Камень Руин)
+  // Запасной полезный вариант (Перевязка + Камень Руин)
   while (opts.length < 3) {
     opts.push({
       tag: "ТРОФЕЙ",
@@ -1305,16 +1816,17 @@ function buildRewardOptions(isBigFight) {
       }
     });
   }
+
   return opts.slice(0, 3);
 }
 
-function openRewardModal(isBigFight = false) {
+function openRewardModal(isBoss = false, isElite = false) {
   run.phase = "REWARD";
-  const opts = buildRewardOptions(isBigFight);
+  const opts = buildRewardOptions(isBoss, isElite);
 
-  ui.choiceTag.textContent = isBigFight ? "ТРОФЕЙНАЯ КОМНАТА" : "ПОБЕДА В БОЮ";
+  ui.choiceTag.textContent = isBoss ? "СУНДУК БОССА" : isElite ? "ТРОФЕЙ ЭЛИТЫ" : "ПОБЕДА В БОЮ";
   ui.choiceTitle.textContent = "Выбери награду";
-  ui.choiceSub.textContent = `В мешке: +${run.earnedStone}🪨  +${run.earnedShards}✦ (заберёшь в Заставу)`;
+  ui.choiceSub.textContent = `В мешке для Заставы: +${run.earnedStone}🪨  +${run.earnedShards}✦`;
 
   ui.choiceList.innerHTML = "";
   opts.forEach((o) => {
@@ -1330,7 +1842,8 @@ function openRewardModal(isBigFight = false) {
       audio.unlock();
       audio.playBuild();
       o.apply();
-      proceedAfterReward();
+      checkBuildAndRunAchievements();
+      proceedAfterRoom();
     });
     ui.choiceList.appendChild(btn);
   });
@@ -1344,7 +1857,7 @@ function openRewardModal(isBigFight = false) {
       audio.unlock();
       audio.haptic("medium");
       run.rerollsLeft -= 1;
-      openRewardModal(isBigFight);
+      openRewardModal(isBoss, isElite);
     });
     ui.choiceFooter.appendChild(rb);
   }
@@ -1352,12 +1865,10 @@ function openRewardModal(isBigFight = false) {
   ui.choiceModal.classList.add("open");
 }
 
-function proceedAfterReward() {
-  // Если только что победили Босса Акта (комната 5) -> переходим в следующий Акт!
-  if (run.room >= 5) {
+function proceedAfterRoom() {
+  if (run.room >= ROOMS_PER_ACT) {
     run.act += 1;
     run.room = 1;
-    run.revivesLeft = (meta.buildings.tavern || 0) >= 3 ? 1 : 0;
     if (run.act > (meta.bestAct || 1)) {
       meta.bestAct = run.act;
       storage.saveMeta(meta);
@@ -1367,8 +1878,7 @@ function proceedAfterReward() {
   }
 
   run.room += 1;
-  if (run.room >= 5) {
-    // Комната 5 — всегда Босс Акта!
+  if (run.room >= ROOMS_PER_ACT) {
     enterBattleRoom("boss", false);
     return;
   }
@@ -1379,23 +1889,22 @@ function proceedAfterReward() {
 }
 
 function openRoomForkModal() {
-  ui.choiceTag.textContent = `АКТ ${run.act} • КОМНАТА ${run.room} ИЗ 5`;
+  ui.choiceTag.textContent = `АКТ ${run.act} • КОМНАТА ${run.room} ИЗ ${ROOMS_PER_ACT}`;
   ui.choiceTitle.textContent = "Куда идём дальше?";
-  ui.choiceSub.textContent = run.room === 4 ? "За этой комнатой ждёт Босс Акта!" : "Выбери следующую дверь";
+  ui.choiceSub.textContent = run.room === ROOMS_PER_ACT - 1 ? "За следующей дверью ждёт Босс Акта!" : "Выбери следующую дверь";
 
   const roomPool = [
-    { kind: "mob",   tag: "БОЙ",     title: "⚔ Обычная стычка",     desc: "Золото, Камень Руин и выбор награды.", accent: "#e2b258" },
-    { kind: "elite", tag: "РИСК",    title: "💀 Элитный враг",      desc: "Сложный бой, но падают Осколки Грани ✦ и редкий лут!", accent: "#f87171" },
-    { kind: "camp",  tag: "ПРИВАЛ",  title: "🔥 Костёр и Кузня",    desc: "Подлечить ХП или перековать кость за золото.", accent: "#6ee7b7" },
-    { kind: "event", tag: "ЗАГАДКА", title: "❓ Встреча Мастера",   desc: "Короткое D&D-событие с выбором.", accent: "#c084fc" }
+    { kind: "mob",   tag: "БОЙ",     title: "⚔ Обычная стычка",   desc: "Золото, Камень Руин и выбор награды.", accent: "#e2b258" },
+    { kind: "elite", tag: "РИСК",    title: "💀 Элитный враг",    desc: "Сложный бой, но падают Осколки ✦ и редкие награды!", accent: "#f87171" },
+    { kind: "camp",  tag: "ПРИВАЛ",  title: "🔥 Костёр и Кузня",  desc: "Восстановить ХП или перековать кость за золото.", accent: "#6ee7b7" },
+    { kind: "event", tag: "ЗАГАДКА", title: "❓ Встреча Мастера", desc: "Короткое D&D-событие с выбором.", accent: "#c084fc" }
   ];
 
-  // На комнате 4 перед боссом всегда предлагаем Костёр как один из вариантов!
   const count = (meta.buildings.tower || 0) >= 2 ? 3 : 2;
   const picks = [];
-  if (run.room === 4) {
-    picks.push(roomPool[2]); // Костёр
-    picks.push(Math.random() < 0.55 ? roomPool[1] : roomPool[0]);
+  if (run.room === ROOMS_PER_ACT - 1) {
+    picks.push(roomPool[2]); // Перед Боссом всегда доступен Костёр!
+    picks.push(Math.random() < 0.6 ? roomPool[1] : roomPool[0]);
     if (count === 3) picks.push(roomPool[3]);
   } else {
     const shuffled = [...roomPool].sort(() => Math.random() - 0.5);
@@ -1419,6 +1928,8 @@ function openRoomForkModal() {
         enterBattleRoom(p.kind, false);
       } else if (p.kind === "camp") {
         run.phase = "CAMP";
+        run.campPicksLeft = meta.altar.fates === "b" ? 2 : 1;
+        run.campUsedActions = [];
         storage.saveRun(run);
         openCampModal();
       } else {
@@ -1434,117 +1945,145 @@ function openRoomForkModal() {
   ui.choiceModal.classList.add("open");
 }
 
+function finishCampAction(actionKey) {
+  run.campUsedActions.push(actionKey);
+  run.campPicksLeft = Math.max(0, (run.campPicksLeft || 1) - 1);
+  checkBuildAndRunAchievements();
+  if (run.campPicksLeft > 0) {
+    storage.saveRun(run);
+    openCampModal();
+  } else {
+    proceedAfterRoom();
+  }
+}
+
 function openCampModal() {
-  const healAmt = 5 + ((meta.buildings.tavern || 0) >= 1 ? 2 : 0);
+  const coldMul = run.seals.includes("seal_cold") ? 0.60 : 1.0;
+  const healAmt = Math.max(2, Math.round((5 + ((meta.buildings.tavern || 0) >= 1 ? 1 : 0)) * coldMul));
   const maxTier = getUnlockedMatTier(meta);
   const discount = (meta.buildings.forge || 0) >= 4 ? 0.8 : 1.0;
+  const used = run.campUsedActions || [];
 
-  ui.choiceTag.textContent = "ПРИВАЛ В ПОДЗЕМЕЛЬЕ";
+  ui.choiceTag.textContent = run.campPicksLeft > 1 ? "ПРИВАЛ • ВЫБЕРИ 2 ДЕЙСТВИЯ" : "ПРИВАЛ В ПОДЗЕМЕЛЬЕ";
   ui.choiceTitle.textContent = "Костёр и Полевая Кузня";
   ui.choiceSub.textContent = `ХП: ${run.hp}/${run.maxHp} • Золото: ${run.gold} 🪙`;
 
   ui.choiceList.innerHTML = "";
 
   // 1. Отдых у костра
-  const healBtn = document.createElement("button");
-  healBtn.className = "modal-card";
-  healBtn.style.borderColor = "#6ee7b777";
-  healBtn.innerHTML = `
-    <div class="mc-tag" style="color:#6ee7b7">ОТДЫХ</div>
-    <div class="mc-title">🔥 Перевести дух (+${healAmt} ❤️)</div>
-    <div class="mc-desc">Восстанавливает здоровье и даёт +1 Фокус на начало следующего боя.</div>
-  `;
-  healBtn.addEventListener("click", () => {
-    audio.unlock();
-    audio.playBuild();
-    run.hp = Math.min(run.maxHp, run.hp + healAmt);
-    run.bonusNextFocus = (run.bonusNextFocus || 0) + 1;
-    dm.say("Немного передохнули у огня — пора двигаться дальше.", "narrative", false);
-    proceedAfterReward();
-  });
-  ui.choiceList.appendChild(healBtn);
+  if (!used.includes("heal")) {
+    const healBtn = document.createElement("button");
+    healBtn.className = "modal-card";
+    healBtn.style.borderColor = "#6ee7b777";
+    healBtn.innerHTML = `
+      <div class="mc-tag" style="color:#6ee7b7">ОТДЫХ</div>
+      <div class="mc-title">🔥 Перевести дух (+${healAmt} ❤️)</div>
+      <div class="mc-desc">Восстанавливает здоровье и даёт +1 Фокус на начало следующего боя.</div>
+    `;
+    healBtn.addEventListener("click", () => {
+      audio.unlock();
+      audio.playBuild();
+      run.hp = Math.min(run.maxHp, run.hp + healAmt);
+      run.healedAtCamp = true;
+      run.bonusNextFocus = (run.bonusNextFocus || 0) + 1;
+      dm.say("Перевели дух у огня — пора двигаться дальше.", "narrative", false);
+      finishCampAction("heal");
+    });
+    ui.choiceList.appendChild(healBtn);
+  }
 
-  // 2. Полевая перековка кости (разветвление в 3 ветки для Дуба!)
-  const woodDie = run.dice.find((d) => d.material === "wood");
-  const nextUpDie = run.dice.find((d) => {
-    const nx = (MATERIAL_META[d.material] && MATERIAL_META[d.material].next) || [];
-    return nx.length === 1 && MATERIAL_META[nx[0]].tier <= maxTier;
-  });
+  // 2. Полевая перековка кости (разветвление на 3 ветки для Дуба или повышение тира!)
+  if (!used.includes("reforge")) {
+    const woodDie = run.dice.find((d) => d.material === "wood");
+    const nextUpDie = run.dice.find((d) => {
+      const nx = (MATERIAL_META[d.material] && MATERIAL_META[d.material].next) || [];
+      return nx.length === 1 && MATERIAL_META[nx[0]].tier <= maxTier;
+    });
 
-  if (maxTier >= 1 && woodDie) {
-    const cost = Math.round(25 * discount);
-    const box = document.createElement("div");
-    box.className = "camp-branch-box";
-    box.innerHTML = `<div class="mc-tag" style="color:#fb923c">ПЕРЕКОВАТЬ ${DICE_META[woodDie.type].label} (ДУБ) ЗА ${cost} 🪙</div>`;
-    const grid = document.createElement("div");
-    grid.className = "branch-grid";
-    ["iron", "amber", "quartz"].forEach((mk) => {
-      const tm = MATERIAL_META[mk];
-      const br = BRANCH_LABELS[tm.branch];
+    if (maxTier >= 1 && woodDie) {
+      const cost = Math.round(25 * discount);
+      const box = document.createElement("div");
+      box.className = "camp-branch-box";
+      box.innerHTML = `<div class="mc-tag" style="color:#fb923c">ПЕРЕКОВАТЬ ${DICE_META[woodDie.type].label} (ДУБ) ЗА ${cost} 🪙</div>`;
+      const grid = document.createElement("div");
+      grid.className = "branch-grid";
+      ["iron", "amber", "quartz"].forEach((mk) => {
+        const tm = MATERIAL_META[mk];
+        const br = BRANCH_LABELS[tm.branch];
+        const b = document.createElement("button");
+        b.className = "branch-btn";
+        b.disabled = run.gold < cost;
+        b.style.borderColor = `${br.color}77`;
+        b.innerHTML = `
+          <div class="br-top"><span class="dot" style="background:${tm.swatch}"></span>${tm.name}</div>
+          <div class="br-fx" style="color:${br.color}">${tm.tag}</div>
+        `;
+        b.addEventListener("click", () => {
+          if (run.gold < cost) return;
+          audio.unlock();
+          audio.playBuild();
+          run.gold -= cost;
+          woodDie.material = mk;
+          dm.say(`Перековал в ${tm.name}! ${tm.desc}`, "hype", true);
+          finishCampAction("reforge");
+        });
+        grid.appendChild(b);
+      });
+      box.appendChild(grid);
+      ui.choiceList.appendChild(box);
+    } else if (nextUpDie) {
+      const nextKey = MATERIAL_META[nextUpDie.material].next[0];
+      const tm = MATERIAL_META[nextKey];
+      const cost = Math.round((tm.tier === 3 ? 60 : 38) * discount);
       const b = document.createElement("button");
-      b.className = "branch-btn";
+      b.className = "modal-card";
       b.disabled = run.gold < cost;
-      b.style.borderColor = `${br.color}77`;
+      b.style.borderColor = "#facc1577";
       b.innerHTML = `
-        <div class="br-top"><span class="dot" style="background:${tm.swatch}"></span>${tm.name}</div>
-        <div class="br-fx" style="color:${br.color}">${tm.tag}</div>
+        <div class="mc-tag" style="color:#facc15">КОВКА ТИРА ${tm.tier} (${cost} 🪙)</div>
+        <div class="mc-title">⚒ ${MATERIAL_META[nextUpDie.material].name} → ${tm.name}</div>
+        <div class="mc-desc">${tm.desc}</div>
       `;
       b.addEventListener("click", () => {
         if (run.gold < cost) return;
         audio.unlock();
         audio.playBuild();
         run.gold -= cost;
-        woodDie.material = mk;
-        dm.say(`Перековал в ${tm.name}! ${tm.desc}`, "hype", true);
-        proceedAfterReward();
+        nextUpDie.material = nextKey;
+        dm.say(`Серьёзная вещь — ${tm.name}! ${tm.desc}`, "awe", true);
+        finishCampAction("reforge");
       });
-      grid.appendChild(b);
-    });
-    box.appendChild(grid);
-    ui.choiceList.appendChild(box);
-  } else if (nextUpDie) {
-    const nextKey = MATERIAL_META[nextUpDie.material].next[0];
-    const tm = MATERIAL_META[nextKey];
-    const cost = Math.round((tm.tier === 3 ? 65 : 40) * discount);
-    const b = document.createElement("button");
-    b.className = "modal-card";
-    b.disabled = run.gold < cost;
-    b.style.borderColor = "#facc1577";
-    b.innerHTML = `
-      <div class="mc-tag" style="color:#facc15">КОВКА ТИРА ${tm.tier} (${cost} 🪙)</div>
-      <div class="mc-title">⚒ ${MATERIAL_META[nextUpDie.material].name} → ${tm.name}</div>
-      <div class="mc-desc">${tm.desc}</div>
-    `;
-    b.addEventListener("click", () => {
-      if (run.gold < cost) return;
-      audio.unlock();
-      audio.playBuild();
-      run.gold -= cost;
-      nextUpDie.material = nextKey;
-      dm.say(`Серьёзная вещь — ${tm.name}! ${tm.desc}`, "awe", true);
-      proceedAfterReward();
-    });
-    ui.choiceList.appendChild(b);
+      ui.choiceList.appendChild(b);
+    }
   }
 
-  // 3. Собрать Камень Руин у костра
-  const mineBtn = document.createElement("button");
-  mineBtn.className = "modal-card";
-  mineBtn.style.borderColor = "#94a3b866";
-  mineBtn.innerHTML = `
-    <div class="mc-tag" style="color:#cbd5e1">ДОБЫЧА ДЛЯ ЗАСТАВЫ</div>
-    <div class="mc-title">🪨 Разобрать старую кладку (+6 Камня)</div>
-    <div class="mc-desc">Надёжный вклад в стройку Заставы.</div>
-  `;
-  mineBtn.addEventListener("click", () => {
-    audio.unlock();
-    audio.playSlotBreak(false);
-    run.earnedStone += 6;
-    proceedAfterReward();
-  });
-  ui.choiceList.appendChild(mineBtn);
+  // 3. Разобрать старую кладку на Камень Руин
+  if (!used.includes("mine")) {
+    const mineBtn = document.createElement("button");
+    mineBtn.className = "modal-card";
+    mineBtn.style.borderColor = "#94a3b866";
+    mineBtn.innerHTML = `
+      <div class="mc-tag" style="color:#cbd5e1">ДОБЫЧА ДЛЯ ЗАСТАВЫ</div>
+      <div class="mc-title">🪨 Разобрать кладку (+6 Камня)</div>
+      <div class="mc-desc">Надёжный вклад в отстройку Заставы.</div>
+    `;
+    mineBtn.addEventListener("click", () => {
+      audio.unlock();
+      audio.playSlotBreak(false);
+      run.earnedStone += 6;
+      finishCampAction("mine");
+    });
+    ui.choiceList.appendChild(mineBtn);
+  }
 
   ui.choiceFooter.innerHTML = "";
+  if (used.length > 0) {
+    const leaveBtn = document.createElement("button");
+    leaveBtn.className = "sec-btn";
+    leaveBtn.textContent = "Идти дальше ▶";
+    leaveBtn.addEventListener("click", () => proceedAfterRoom());
+    ui.choiceFooter.appendChild(leaveBtn);
+  }
   ui.choiceModal.classList.add("open");
 }
 
@@ -1564,6 +2103,10 @@ function openEventModal() {
     `;
     btn.addEventListener("click", () => {
       audio.unlock();
+      if (c.risk) {
+        run.riskEventsTaken = (run.riskEventsTaken || 0) + 1;
+        if (run.riskEventsTaken >= 3) unlockAchievement("gambler");
+      }
       resolveEventChoice(c.kind);
     });
     ui.choiceList.appendChild(btn);
@@ -1577,9 +2120,9 @@ function resolveEventChoice(kind) {
   if (kind === "gamble") {
     if (run.gold >= 20 && Math.random() < 0.65) {
       run.gold += 35;
-      run.earnedStone += 3;
+      run.earnedStone += 4;
       audio.playKill(false);
-      dm.say("Выиграл у гоблинов! +35 золота и +3 Камня — редкое везение.", "hype", true);
+      dm.say("Выиграл у гоблинов! +35 золота и +4 Камня — редкое везение.", "hype", true);
     } else {
       const lost = Math.min(20, run.gold);
       run.gold -= lost;
@@ -1591,16 +2134,16 @@ function resolveEventChoice(kind) {
     audio.playBuild();
     dm.say("Тихо и без риска: +4 Камня Руин в мешок.", "narrative", false);
   } else if (kind === "heal_focus") {
-    run.hp = Math.min(run.maxHp, run.hp + 6);
+    run.hp = Math.min(run.maxHp, run.hp + 5);
     run.bonusNextFocus = (run.bonusNextFocus || 0) + 2;
     audio.playBuild();
-    dm.say("Тепло алтаря затянуло раны (+6 ХП) и дало +2 Фокуса!", "hype", true);
+    dm.say("Тепло алтаря затянуло раны (+5 ХП) и дало +2 Фокуса!", "hype", true);
   } else if (kind === "blood_meta") {
-    run.hp = Math.max(1, run.hp - 2);
-    run.earnedStone += 5;
-    run.earnedShards += 3;
+    run.hp = Math.max(1, run.hp - 3);
+    run.earnedStone += 6;
+    run.earnedShards += 4;
     audio.playSlotBreak(true);
-    dm.say("Отколол хороший кусок для Заставы (+5🪨 +3✦), но алтарь цапнул на 2 ХП.", "narrative", true);
+    dm.say("Хороший кусок для Заставы (+6🪨 +4✦), но за него пришлось заплатить кровью (−3 ХП).", "narrative", true);
   } else if (kind === "free_reforge") {
     const maxTier = Math.max(1, getUnlockedMatTier(meta));
     const cand = run.dice.find((d) => {
@@ -1619,10 +2162,10 @@ function resolveEventChoice(kind) {
       dm.say("Ковать уже нечего — забрал +5 Камня Руин.", "narrative", true);
     }
   } else if (kind === "stone_gold") {
-    run.earnedStone += 5;
-    run.gold += 20;
+    run.earnedStone += 6;
+    run.gold += 25;
     audio.playBuild();
-    dm.say("+5 Камня и +20 золота — добротный улов.", "narrative", false);
+    dm.say("+6 Камня и +25 золота — добротный улов.", "narrative", false);
   } else if (kind === "free_relic") {
     const avail = RELICS.filter((r) => !run.relics.includes(r.id));
     if (avail.length > 0) {
@@ -1632,31 +2175,135 @@ function resolveEventChoice(kind) {
       audio.playBuild();
       dm.say(`Стащил из моих заметок реликвию «${r.name}»!`, "awe", true);
     } else {
-      run.earnedShards += 3;
+      run.earnedShards += 4;
       audio.playBuild();
     }
   } else if (kind === "free_shards") {
-    run.earnedShards += 4;
+    run.earnedShards += 5;
     audio.playBuild();
-    dm.say("Четыре Осколка Грани перекочевали в твой карман!", "hype", true);
+    dm.say("Пять Осколков Грани перекочевали в твой карман!", "hype", true);
+  } else if (kind === "fountain_hp") {
+    if (run.gold >= 25) {
+      run.gold -= 25;
+      run.maxHp += 2;
+      run.hp = Math.min(run.maxHp, run.hp + 4);
+      audio.playBuild();
+      dm.say("Багровая вода сработала: +2 Макс. ХП и +4 лечения!", "hype", true);
+    } else {
+      run.hp = Math.min(run.maxHp, run.hp + 2);
+      audio.playSlotBreak(false);
+      dm.say("Золота не хватило — удалось сделать лишь глоток (+2 ХП).", "mock", true);
+    }
+  } else if (kind === "fountain_focus") {
+    run.bonusNextFocus = (run.bonusNextFocus || 0) + 3;
+    audio.playBuild();
+    dm.say("Лезвие загудело: +3 Фокуса в начале следующего боя!", "hype", true);
+  } else if (kind === "vault_risk") {
+    run.hp = Math.max(1, run.hp - 3);
+    run.gold += 60;
+    const avail = RELICS.filter((r) => !run.relics.includes(r.id));
+    if (avail.length > 0) {
+      const r = avail[Math.floor(Math.random() * avail.length)];
+      run.relics.push(r.id);
+      arena.setRuneRadiusScale(getRuneScale(meta, run.relics));
+    }
+    audio.playEnemyHit();
+    dm.say("Ловушка цапнула на 3 ХП, зато в руках +60 золота и реликвия!", "hype", true);
+  } else if (kind === "sculpt_up") {
+    const unlocked = getUnlockedDiceTypes(meta);
+    const order = ["d6", "d8", "d10", "d12", "d20"];
+    const cand = run.dice.find((d) => {
+      const ci = order.indexOf(d.type);
+      return ci >= 0 && ci < order.length - 1 && unlocked.includes(order[ci + 1]);
+    });
+    if (run.gold >= 30 && cand) {
+      run.gold -= 30;
+      const nxt = order[order.indexOf(cand.type) + 1];
+      cand.type = nxt;
+      run.tookNonD6 = true;
+      audio.playBuild();
+      dm.say(`Резчик не подвёл: кость стала ${DICE_META[nxt].label}!`, "hype", true);
+    } else {
+      audio.playSlotBreak(false);
+      dm.say("То ли золота не хватило, то ли Башня ещё не открыла старшие грани — уходим так.", "mock", true);
+    }
+  } else if (kind === "buy_shards") {
+    if (run.gold >= 30) {
+      run.gold -= 30;
+      run.earnedShards += 6;
+      audio.playBuild();
+      dm.say("Честный обмен: +6 Осколков Грани ✦ в Заставу!", "hype", true);
+    } else {
+      audio.playSlotBreak(false);
+      dm.say("На мешочек не хватило золота (нужно 30🪙).", "mock", true);
+    }
+  } else if (kind === "learn_skill") {
+    const avail = Object.keys(SPECIAL_SKILLS).filter((sid) => !run.specials.includes(sid));
+    if (avail.length > 0) {
+      const sid = avail[Math.floor(Math.random() * avail.length)];
+      if (run.specials.length < MAX_SPECIAL_SKILLS) run.specials.push(sid);
+      else run.specials[MAX_SPECIAL_SKILLS - 1] = sid;
+      audio.playBuild();
+      dm.say(`Свиток изучен: теперь в арсенале «${SPECIAL_SKILLS[sid].name}»!`, "hype", true);
+    } else {
+      run.earnedShards += 3;
+      audio.playBuild();
+    }
+  } else if (kind === "heal_only") {
+    run.hp = Math.min(run.maxHp, run.hp + 6);
+    audio.playBuild();
+    dm.say("Перевязал раны (+6 ХП) — можно идти дальше.", "narrative", false);
+  } else if (kind === "ferry_trade") {
+    if (run.gold >= 35) {
+      run.gold -= 35;
+      run.earnedStone += 10;
+      run.earnedShards += 5;
+      audio.playBuild();
+      dm.say("Перевозчик кивнул: +10 Камня 🪨 и +5 Осколков ✦ твои!", "hype", true);
+    } else {
+      audio.playSlotBreak(false);
+      dm.say("На переправу не хватило 35 золота.", "mock", true);
+    }
+  } else if (kind === "heal_small") {
+    run.hp = Math.min(run.maxHp, run.hp + 3);
+    audio.playBuild();
+    dm.say("Прошёл пешком и сэкономил (+3 ХП).", "narrative", false);
+  } else if (kind === "mirror_blessing") {
+    run.bonusNextFocus = (run.bonusNextFocus || 0) + 2;
+    run.gold += 20;
+    audio.playBuild();
+    dm.say("Отражение подмигнуло: +2 Фокуса на следующий бой и +20 золота!", "hype", true);
   }
 
+  checkBuildAndRunAchievements();
   currentEvent = null;
-  proceedAfterReward();
+  proceedAfterRoom();
 }
 
 function finishRun(isVictory) {
   run.phase = "OVER";
-  // Зачисляем добытые Камень и Осколки в Заставу!
-  const bonusStone = isVictory ? 12 : 0;
-  const bonusShards = isVictory ? 8 : 0;
+  const sealMul = 1.0 + getActiveSealBonusPct(run.seals) / 100.0;
+  const bonusStone = isVictory ? Math.round(12 * sealMul) : 0;
+  const bonusShards = isVictory ? Math.round(10 * sealMul) : 0;
   const totalStone = (run.earnedStone || 0) + bonusStone;
   const totalShards = (run.earnedShards || 0) + bonusShards;
 
   meta.stone = (meta.stone || 0) + totalStone;
   meta.shards = (meta.shards || 0) + totalShards;
-  if (isVictory) meta.victories = (meta.victories || 0) + 1;
+
+  if (isVictory) {
+    meta.victories = (meta.victories || 0) + 1;
+    if (!meta.wonClasses.includes(run.classId)) meta.wonClasses.push(run.classId);
+    unlockAchievement("first_win");
+    if (meta.wonClasses.length >= 5) unlockAchievement("five_paths");
+    if (!run.tookNonD6) unlockAchievement("d6_purist");
+    if (!run.healedAtCamp) unlockAchievement("spartan");
+    if (run.seals.length >= 1) unlockAchievement("seal_one");
+    if (run.seals.length >= 2) unlockAchievement("seal_two");
+    if (run.seals.length >= 4) unlockAchievement("dm_nightmare");
+  }
   if (run.act > (meta.bestAct || 1)) meta.bestAct = run.act;
+  checkBuildAndRunAchievements();
   storage.saveMeta(meta);
   storage.clearRun();
   run = null;
@@ -1664,11 +2311,11 @@ function finishRun(isVictory) {
   if (isVictory) audio.playKill(true);
   else audio.playDefeat();
 
-  ui.choiceTag.textContent = isVictory ? "КАМПАНИЯ ПРОЙДЕНА" : "ЗАБЕГ ОКОНЧЕН";
+  ui.choiceTag.textContent = isVictory ? "КАМПАНИЯ ИЗ 6 АКТОВ ПРОЙДЕНА" : "ЗАБЕГ ОКОНЧЕН";
   ui.choiceTitle.textContent = isVictory ? "🏆 Победа над Мастером!" : "💀 Ты пал в подземелье";
   ui.choiceSub.textContent = isVictory
-    ? "Все трофеи и бонус чемпиона доставлены в Заставу!"
-    : "Всё добытое за спуск ты уносишь обратно в Заставу — время отстраиваться!";
+    ? "Обе фазы повержены! Все трофеи доставлены в Заставу."
+    : "Всё добытое за спуск ты уносишь в Заставу — время отстраиваться!";
 
   ui.choiceList.innerHTML = `
     <div class="summary-grid">
@@ -1690,20 +2337,20 @@ function finishRun(isVictory) {
 }
 
 // =========================================================================
-// 9. РЕНДЕР БОЕВОГО ИНТЕРФЕЙСА
+// 10. РЕНДЕР БОЕВОГО ИНТЕРФЕЙСА
 // =========================================================================
 function renderBattleUI() {
   if (!run || screenMode !== "run") return;
   renderTopAudioButtons();
 
+  const cls = CLASS_BY_ID[run.classId] || CLASSES[0];
   ui.runHpVal.textContent = `${run.hp}/${run.maxHp}`;
   ui.runShieldPill.style.display = (run.shield || 0) > 0 ? "flex" : "none";
   ui.runShieldVal.textContent = String(run.shield || 0);
-  ui.runFocusVal.textContent = `${run.focus}/${getFocusCap(meta)}`;
+  ui.runFocusVal.textContent = `${run.focus}/${getFocusCap(meta, run.seals)}`;
   ui.runGoldVal.textContent = String(run.gold || 0);
-  ui.runActBadge.textContent = `Акт ${run.act} • ${run.room}/5`;
+  ui.runActBadge.textContent = `Акт ${run.act} • ${run.room}/${ROOMS_PER_ACT}`;
 
-  // Реликвии забега
   if (run.relics.length > 0) {
     ui.runRelicsStrip.style.display = "flex";
     ui.runRelicsStrip.innerHTML = run.relics
@@ -1716,45 +2363,69 @@ function renderBattleUI() {
     ui.runRelicsStrip.style.display = "none";
   }
 
-  // Враг и его слоты уязвимостей
   const mon = run.enemy;
   if (mon) {
     ui.enemyName.textContent = mon.isBoss ? `♛ ${mon.name}` : mon.isElite ? `★ ${mon.name}` : mon.name;
-    ui.enemyTrait.style.display = mon.trait ? "block" : "none";
-    ui.enemyTrait.textContent = mon.trait || "";
+    const furyNow = Math.max(0, run.turnNum - 2) * (run.seals.includes("seal_cold") ? 2 : 1);
+    const notes = [];
+    if (mon.inPhase2 && mon.phase2Forbidden > 0) notes.push(`⛔ Запрещена [${mon.phase2Forbidden}]`);
+    if (furyNow > 0) notes.push(`🔥 Ярость +${furyNow}`);
+    else if (mon.trait) notes.push(mon.trait);
+    ui.enemyTrait.style.display = notes.length > 0 ? "inline-block" : "none";
+    ui.enemyTrait.textContent = notes.join(" • ");
 
     const selDie = run.phase === "SOLVE" && selectedHandIdx >= 0 ? run.hand[selectedHandIdx] : null;
-    const renderSlotTile = (s) => {
-      const valid = !s.done && selDie && canDieHitSlot(selDie, s);
-      let cls = "slot-tile";
-      if (s.done) cls += " done";
+
+    // 1. Постоянные слоты жизни — по бокам от монстра (слева и справа)
+    const renderPermSlot = (s) => {
+      const valid = !s.done && selDie && canDieHitSlot(selDie, s, mon);
+      let clsName = "slot-tile";
+      if (s.done) clsName += " done";
       else {
-        if (s.threat > 0) cls += " threat";
-        if (s.armor) cls += " armored";
-        if (valid) cls += " valid";
+        if (s.armor > 0) clsName += " armored";
+        if (valid) clsName += " valid";
       }
       const condText = s.done ? "✓" : formatSlotCondition(s);
-      const badges = !s.done
-        ? `${s.armor ? `<span class="s-arm">🛡</span>` : ""}${s.threat > 0 ? `<span class="s-thr">⚔${s.threat}</span>` : ""}`
-        : "";
+      const armTxt = !s.done && s.armor > 0 ? `<div class="s-arm">${formatArmorIcons(s.armor)}</div>` : "";
       return `
-        <button class="${cls}" data-slot="${s.idx}" ${s.done ? "disabled" : ""}>
+        <button class="${clsName}" data-target="slot" data-idx="${s.idx}" ${s.done ? "disabled" : ""}>
           <div class="s-cond">${condText}</div>
-          ${badges ? `<div class="s-meta">${badges}</div>` : ""}
+          ${armTxt}
         </button>
       `;
     };
+
     const leftHtml = [];
     const rightHtml = [];
     mon.slots.forEach((s, i) => {
-      if (i % 2 === 0) leftHtml.push(renderSlotTile(s));
-      else rightHtml.push(renderSlotTile(s));
+      if (i % 2 === 0) leftHtml.push(renderPermSlot(s));
+      else rightHtml.push(renderPermSlot(s));
     });
     ui.slotsLeft.innerHTML = leftHtml.join("");
     ui.slotsRight.innerHTML = rightHtml.join("");
+
+    // 2. Ежеходные красные слоты атак — чистая горизонтальная полоса у ног врага!
+    ui.enemyAttacks.innerHTML = mon.attacks
+      .map((a) => {
+        const valid = !a.done && selDie && canDieHitSlot(selDie, a, mon);
+        let clsName = "atk-tile";
+        if (a.done) clsName += " done";
+        else {
+          if (a.armor > 0) clsName += " armored";
+          if (valid) clsName += " valid";
+        }
+        const armTxt = !a.done && a.armor > 0 ? `<span class="s-arm">${formatArmorIcons(a.armor)}</span>` : "";
+        return `
+          <button class="${clsName}" data-target="attack" data-idx="${a.idx}" ${a.done ? "disabled" : ""}>
+            <span class="atk-dmg">${a.done ? "✓ Сбита" : `⚔${a.dmg}`}</span>
+            ${a.done ? "" : `<span class="atk-cond">${formatSlotCondition(a)}</span>${armTxt}`}
+          </button>
+        `;
+      })
+      .join("");
   }
 
-  // Нижняя тактическая панель: Фаза броска ИЛИ Фаза решения пазла
+  // Нижняя панель боя
   const inSolve = run.phase === "SOLVE";
   ui.rollPhaseBox.style.display = inSolve ? "none" : "flex";
   ui.solvePhaseBox.style.display = inSolve ? "flex" : "none";
@@ -1770,33 +2441,39 @@ function renderBattleUI() {
       })
       .join("");
   } else {
-    // Выпавшие грани в руке
+    // Полка выпавших граней
     ui.handRow.innerHTML = run.hand
       .map((h, idx) => {
         const mm = MATERIAL_META[h.material] || MATERIAL_META.wood;
-        let cls = "hand-die";
-        if (h.used) cls += " used";
-        if (idx === selectedHandIdx && !h.used) cls += " selected";
-        if (h.inRune) cls += " in-rune";
+        const forbidden = isDieForbidden(h, mon);
+        let clsName = "hand-die";
+        if (h.used) clsName += " used";
+        if (idx === selectedHandIdx && !h.used) clsName += " selected";
+        if (h.inRune) clsName += " in-rune";
+        if (forbidden && !h.used) clsName += " forbidden";
+        const badge = h.tempered ? "🛡" : "";
         return `
-          <button class="${cls}" data-hidx="${idx}" ${h.used ? "disabled" : ""}>
-            <span class="hd-val">${h.value}</span>
+          <button class="${clsName}" data-hidx="${idx}" ${h.used ? "disabled" : ""}>
+            <span class="hd-val">${h.value}${badge}</span>
             <span class="hd-sub"><span class="dot" style="background:${mm.swatch}"></span>${DICE_META[h.type].label}</span>
           </button>
         `;
       })
       .join("");
 
-    // Навыки манипуляции
+    // Панель навыков: ВСЕГДА +1, -1 + 2–3 спецнавыка в одну удобную строку!
     const selDie = selectedHandIdx >= 0 ? run.hand[selectedHandIdx] : null;
-    ui.skillsRow.innerHTML = run.skills
+    const allBtnIds = ["nudge_up", "nudge_down", ...run.specials.slice(0, MAX_SPECIAL_SKILLS)];
+    ui.skillsRow.style.gridTemplateColumns = `repeat(${allBtnIds.length}, 1fr)`;
+    ui.skillsRow.innerHTML = allBtnIds
       .map((sid) => {
-        const sk = SKILLS[sid];
+        const sk = ALL_SKILLS[sid];
         if (!sk) return "";
         const cost = getEffectiveSkillCost(sid);
         const canCast = !!selDie && !selDie.used && run.focus >= cost;
+        const isBase = !!BASE_SKILLS[sid];
         return `
-          <button class="skill-btn" data-skill="${sid}" ${canCast ? "" : "disabled"} style="border-color:${sk.color}66">
+          <button class="skill-btn${isBase ? " base-sk" : ""}" data-skill="${sid}" ${canCast ? "" : "disabled"} style="border-color:${sk.color}66">
             <span class="sk-lbl" style="color:${sk.color}">${sk.label}</span>
             <span class="sk-cost">${cost === 0 ? "0✦" : `${cost}✦`}</span>
           </button>
@@ -1804,34 +2481,32 @@ function renderBattleUI() {
       })
       .join("");
 
-    // Кнопки Щита и Конца хода (с точным предпросмотром входящего урона!)
-    if (selDie && !selDie.used) {
+    // Кнопка Щита (СТРОГО 1 кость за ход!)
+    if (run.shieldUsedThisTurn) {
+      ui.shieldBtn.disabled = true;
+      ui.shieldBtn.textContent = "🛡 Щит (1/1)";
+    } else if (selDie && !selDie.used && !isDieForbidden(selDie, mon)) {
       ui.shieldBtn.disabled = false;
-      ui.shieldBtn.textContent = `🛡 В Щит (+${getDieShieldPower(selDie, run.relics)})`;
+      ui.shieldBtn.textContent = `🛡 В Щит (+${getDieShieldPower(selDie, cls, run.relics, meta.altar)})`;
     } else {
       ui.shieldBtn.disabled = true;
       ui.shieldBtn.textContent = "🛡 В Щит";
     }
 
-    const incoming = Math.max(0, getIncomingThreat() - (run.shield || 0));
-    ui.endTurnBtn.classList.toggle("danger", incoming > 0);
-    ui.endTurnBtn.textContent = incoming > 0 ? `Конец хода (−${incoming} ❤️)` : "Конец хода (0 урона)";
+    const { net } = getProjectedNetDamage();
+    ui.endTurnBtn.classList.toggle("danger", net > 0);
+    ui.endTurnBtn.textContent = net > 0 ? `Конец хода (−${net} ❤️)` : "Конец хода (0 урона)";
   }
 }
 
 // =========================================================================
-// 10. ПРИВЯЗКА СОБЫТИЙ
+// 11. ОБРАБОТЧИКИ СОБЫТИЙ
 // =========================================================================
-ui.hubTabBuild.addEventListener("click", () => {
-  audio.unlock();
-  hubTab = "build";
-  renderHub();
-});
-ui.hubTabClasses.addEventListener("click", () => {
-  audio.unlock();
-  hubTab = "classes";
-  renderHub();
-});
+ui.hubTabBuild.addEventListener("click", () => { audio.unlock(); hubTab = "build"; renderHub(); });
+ui.hubTabAltar.addEventListener("click", () => { audio.unlock(); hubTab = "altar"; renderHub(); });
+ui.hubTabClasses.addEventListener("click", () => { audio.unlock(); hubTab = "classes"; renderHub(); });
+ui.hubTabSeals.addEventListener("click", () => { audio.unlock(); hubTab = "seals"; renderHub(); });
+
 ui.hubStartBtn.addEventListener("click", startNewRun);
 ui.hubContinueBtn.addEventListener("click", resumeSavedRun);
 
@@ -1848,10 +2523,10 @@ ui.retreatHubBtn.addEventListener("click", () => {
 });
 
 ui.enemyOverlay.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-slot]");
+  const btn = e.target.closest("button[data-target]");
   if (!btn || btn.disabled) return;
   audio.unlock();
-  applyDieToSlot(Number(btn.dataset.slot));
+  applyDieToTarget(btn.dataset.target, Number(btn.dataset.idx));
 });
 
 ui.handRow.addEventListener("click", (e) => {
@@ -1896,6 +2571,12 @@ ui.dmBar.addEventListener("click", () => {
   dm.handleTap();
 });
 
+ui.achBtn.addEventListener("click", openCodexModal);
+ui.codexClose.addEventListener("click", () => ui.codexModal.classList.remove("open"));
+ui.codexModal.addEventListener("click", (e) => {
+  if (e.target === ui.codexModal) ui.codexModal.classList.remove("open");
+});
+
 ui.musicBtn.addEventListener("click", () => {
   audio.unlock();
   meta.musicMuted = audio.toggleMusic();
@@ -1922,7 +2603,7 @@ ui.helpModal.addEventListener("click", (e) => {
   if (e.target === ui.helpModal) ui.helpModal.classList.remove("open");
 });
 
-// --- СТАРТ ПРИЛОЖЕНИЯ В ЗАСТАВЕ ---
+// --- СТАРТ В ЗАСТАВЕ ---
 enterHub("boot");
 
 storage.loadMetaCloud().then((cloud) => {

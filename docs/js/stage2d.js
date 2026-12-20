@@ -1,5 +1,5 @@
-import { getMonsterSpriteLayers } from "./monsterArt.js?v=10";
-import { renderIsoHubCanvas, drawIsoHubLive } from "./hubIso.js?v=10";
+import { getMonsterSpriteLayers } from "./monsterArt.js?v=12";
+import { renderIsoHubCanvas, drawIsoHubLive } from "./hubIso.js?v=12";
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -23,6 +23,7 @@ export class MonolithicStage2D {
     this.mode = "hub"; // "hub" | "battle"
     this.actId = 1;
     this.monster = null;
+    this.bossPhase2 = false;
     this.buildings = { tavern: 0, forge: 0, shrine: 0, guild: 0, tower: 0 };
 
     this.hitFlash = 0;
@@ -83,11 +84,12 @@ export class MonolithicStage2D {
     this.buildings = { ...buildings };
   }
 
-  setBattleMode(actId, monster) {
+  setBattleMode(actId, monster, isPhase2 = false) {
     const changedMon = !this.monster || this.monster.key !== monster.key || this.monster.name !== monster.name || this.mode !== "battle";
     this.mode = "battle";
     this.actId = actId;
     this.monster = monster;
+    this.bossPhase2 = !!isPhase2;
     if (changedMon) {
       this.spawnAnim = 1.0;
       this.deathAnim = 0;
@@ -195,6 +197,24 @@ export class MonolithicStage2D {
     }
   }
 
+  triggerPhaseShift() {
+    this.bossPhase2 = true;
+    this.camZoom = 0.12;
+    this.screenFlash = 0.92;
+    this.screenFlashColor = "rgba(216, 86, 255, 0.52)";
+    const cx = this.w * 0.5, cy = this.h * 0.28;
+    for (let i = 0; i < 28; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 90 + Math.random() * 210;
+      this.particles.push({
+        x: cx, y: cy, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 40,
+        r: 2.5 + Math.random() * 3.0, color: i % 2 ? "#e879f9" : "#67e8f9",
+        life: 0.65 + Math.random() * 0.4, maxLife: 1.05, gravity: 120, coin: false
+      });
+    }
+    this.popups.push({ x: cx, y: cy - 16, text: "ФАЗА II!", color: "#f0abfc", size: 24, life: 1.4 });
+  }
+
   _getHubBackdrop(b) {
     const key = `${this.w}x${this.h}_${b.tavern}_${b.forge}_${b.shrine}_${b.guild}_${b.tower}`;
     if (this.hubBgCache.has(key)) return this.hubBgCache.get(key);
@@ -214,7 +234,7 @@ export class MonolithicStage2D {
     ctx.scale(this.dpr, this.dpr);
 
     const w = this.w, h = this.h;
-    const horizonY = Math.round(h * 0.44);
+    const horizonY = Math.round(h * 0.41);
     const rng = mulberry32(actId * 9137 + w * 13);
 
     const palMap = {
@@ -231,12 +251,24 @@ export class MonolithicStage2D {
         accent: "#58c4e8", rimGlow: "rgba(68, 194, 240, 0.28)", ink: "#03060a"
       },
       3: {
+        skyTop: "#040d07", skyMid: "#11301d", skyBot: "#081a0f",
+        stoneLight: "#234a31", stoneMid: "#122b1c", stoneDark: "#08140d",
+        floorA: "#14291c", floorB: "#0c1a12", grout: "#030a06",
+        accent: "#4ade80", rimGlow: "rgba(52, 211, 153, 0.32)", ink: "#030805"
+      },
+      4: {
         skyTop: "#0d0402", skyMid: "#361308", skyBot: "#1a0905",
         stoneLight: "#442218", stoneMid: "#26120c", stoneDark: "#130806",
         floorA: "#26140f", floorB: "#1a0d0a", grout: "#080302",
         accent: "#f57830", rimGlow: "rgba(255, 102, 24, 0.35)", ink: "#070202"
       },
-      4: {
+      5: {
+        skyTop: "#050918", skyMid: "#14254c", skyBot: "#0a132a",
+        stoneLight: "#334e7c", stoneMid: "#1a2a4a", stoneDark: "#0b1429",
+        floorA: "#182848", floorB: "#0e1930", grout: "#040814",
+        accent: "#93c5fd", rimGlow: "rgba(125, 195, 255, 0.34)", ink: "#030612"
+      },
+      6: {
         skyTop: "#04020a", skyMid: "#230e3d", skyBot: "#10061e",
         stoneLight: "#372158", stoneMid: "#1c1032", stoneDark: "#0c0618",
         floorA: "#1b1030", floorB: "#120922", grout: "#05020a",
@@ -315,7 +347,7 @@ export class MonolithicStage2D {
     ctx.closePath();
     ctx.fill();
 
-    // Антураж каждого акта
+    // Антураж каждого из 6 актов
     if (actId === 1) {
       ctx.strokeStyle = "#1c120b"; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.moveTo(colW, 24); ctx.lineTo(w - colW, 24); ctx.stroke();
@@ -341,6 +373,22 @@ export class MonolithicStage2D {
         ctx.fill(); ctx.stroke();
       });
     } else if (actId === 3) {
+      ctx.strokeStyle = p.ink; ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(colW + 8, horizonY); ctx.quadraticCurveTo(colW + 16, horizonY * 0.45, colW + 46, 18);
+      ctx.moveTo(w - colW - 8, horizonY); ctx.quadraticCurveTo(w - colW - 16, horizonY * 0.45, w - colW - 46, 18);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(34, 120, 68, 0.42)"; ctx.lineWidth = 2;
+      for (let lx = colW + 28; lx < w - colW - 24; lx += 34) {
+        const lh = 24 + ((lx * 13) % 42);
+        ctx.beginPath(); ctx.moveTo(lx, 12); ctx.quadraticCurveTo(lx + 4, lh * 0.6, lx - 3, lh); ctx.stroke();
+      }
+      const fog = ctx.createLinearGradient(0, horizonY - 36, 0, horizonY + 8);
+      fog.addColorStop(0, "rgba(52, 211, 153, 0)");
+      fog.addColorStop(0.7, "rgba(52, 211, 153, 0.16)");
+      fog.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = fog; ctx.fillRect(0, horizonY - 36, w, 44);
+    } else if (actId === 4) {
       ctx.strokeStyle = "rgba(255, 118, 42, 0.25)"; ctx.lineWidth = 6;
       ctx.beginPath(); ctx.arc(w * 0.5, horizonY * 0.65, 58, 0, Math.PI * 2); ctx.stroke();
       for (let i = 0; i < 12; i++) {
@@ -355,6 +403,19 @@ export class MonolithicStage2D {
         ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, horizonY * 0.78); ctx.stroke();
       });
       ctx.setLineDash([]);
+    } else if (actId === 5) {
+      ctx.strokeStyle = "rgba(147, 197, 253, 0.28)"; ctx.lineWidth = 2.4;
+      const rx = w * 0.5, ry = horizonY * 0.52;
+      [58, 40, 20].forEach((rr) => { ctx.beginPath(); ctx.arc(rx, ry, rr, 0, Math.PI * 2); ctx.stroke(); });
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI * 2) / 12;
+        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + Math.cos(a) * 58, ry + Math.sin(a) * 58); ctx.stroke();
+      }
+      ctx.fillStyle = "rgba(186, 230, 253, 0.26)";
+      for (let ix = colW + 10; ix < w - colW - 10; ix += 26) {
+        const ih = 16 + ((ix * 7) % 28);
+        ctx.beginPath(); ctx.moveTo(ix - 6, 4); ctx.lineTo(ix + 6, 4); ctx.lineTo(ix, 4 + ih); ctx.closePath(); ctx.fill();
+      }
     } else {
       ctx.strokeStyle = "rgba(186, 134, 255, 0.14)"; ctx.lineWidth = 1;
       for (let x = 0; x < w; x += 20) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, horizonY); ctx.stroke(); }
@@ -440,7 +501,7 @@ export class MonolithicStage2D {
     if (!m) return;
 
     const layers = getMonsterSpriteLayers(m.key, m.color);
-    const horizonY = this.h * 0.44;
+    const horizonY = this.h * 0.41;
     const cx = this.w * 0.5 + (Math.random() - 0.5) * (this.hitFlash * 9);
     const baseY = horizonY + 12;
 
@@ -484,7 +545,7 @@ export class MonolithicStage2D {
     };
 
     // Слой 1: Задний (крылья/плащ/хвост/лапы — плавный живой взмах)
-    const wingBeat = m.key === "wyvern" || m.key === "boss_dragon" ? Math.sin(t * 6.2) * 0.08 : sway * 0.035;
+    const wingBeat = m.key === "wyvern" || m.key === "boss_dragon" || m.key === "crystal_harpy" || m.key === "boss_archbishop" ? Math.sin(t * 6.2) * 0.08 : sway * 0.035;
     drawScaledLayer(layers.back, 1 + wingBeat, 1 - wingBeat * 0.6, sway * 0.03, 0, breath * 1.5);
 
     // Слой 2: Основное тело (дыхание squash & stretch)
@@ -622,7 +683,7 @@ export class MonolithicStage2D {
       // Живые факелы на колоннах
       const flk = 0.9 + Math.sin(t * 8.5) * 0.08 + Math.sin(t * 17) * 0.04;
       const ty = this.h * 0.21;
-      const col = this.actId === 2 ? "80,210,255" : this.actId === 4 ? "218,120,255" : "255,156,56";
+      const col = this.actId === 2 ? "80,210,255" : this.actId === 3 ? "52,211,153" : this.actId === 5 ? "147,197,253" : this.actId === 6 ? (this.bossPhase2 ? "255,80,140" : "218,120,255") : "255,156,56";
       [this.w * 0.11, this.w * 0.89].forEach((tx, idx) => {
         const rad = 52 * flk;
         const g = ctx.createRadialGradient(tx, ty, 2, tx, ty, rad);
@@ -635,11 +696,23 @@ export class MonolithicStage2D {
         ctx.beginPath(); ctx.arc(tx, ty, 3.0 + Math.sin(t * 11 + idx) * 0.7, 0, Math.PI * 2); ctx.fill();
       });
 
+      if (this.bossPhase2) {
+        ctx.save();
+        ctx.translate(this.w * 0.5, this.h * 0.25);
+        ctx.rotate(t * 0.65);
+        ctx.strokeStyle = "rgba(244, 114, 182, 0.36)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-54, -54, 108, 108);
+        ctx.rotate(Math.PI / 4 - t * 1.3);
+        ctx.strokeStyle = "rgba(103, 232, 249, 0.34)";
+        ctx.strokeRect(-48, -48, 96, 96);
+        ctx.restore();
+      }
       this._drawMonster(ctx, t);
     }
 
     // Дрейфующие угольки / пыль
-    const pCol = this.mode === "hub" ? "255,195,95" : this.actId === 2 ? "104,218,255" : this.actId === 4 ? "216,144,255" : "255,176,88";
+    const pCol = this.mode === "hub" ? "255,195,95" : this.actId === 2 ? "104,218,255" : this.actId === 3 ? "74,222,128" : this.actId === 5 ? "165,212,255" : this.actId === 6 ? (this.bossPhase2 ? "255,110,175" : "216,144,255") : "255,176,88";
     for (let i = 0; i < this.embers.length; i++) {
       const e = this.embers[i];
       e.y -= e.spd * 0.008;

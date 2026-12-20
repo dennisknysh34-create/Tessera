@@ -784,7 +784,233 @@ function paintMonster(key, accent, back, body, front) {
     return;
   }
 
-  // 19. РУКА МАСТЕРА (ФИНАЛЬНЫЙ БОСС)
+  // 19. БОЛОТНЫЙ МЕРТВЕЦ (АКТ III)
+  if (key === "bog_dead") {
+    fillPath(back, () => {
+      back.moveTo(-26, -16); back.quadraticCurveTo(-50, 8, -42, 38); back.lineTo(-22, 24); back.closePath();
+      back.moveTo(26, -14); back.quadraticCurveTo(50, 6, 44, 38); back.lineTo(22, 24); back.closePath();
+    }, gradV(back, -16, 38, "#166534", "#052e16"), ink, 2.4);
+
+    fillPath(body, () => {
+      body.moveTo(-30, 36); body.lineTo(-34, -8); body.quadraticCurveTo(0, -40, 34, -8);
+      body.lineTo(30, 36); body.closePath();
+    }, gradV(body, -36, 36, "#3f6212", "#1a2e05", "#091204"), ink, 3.0);
+    body.strokeStyle = "#cbd5e1"; body.lineWidth = 2.6;
+    [-2, 6, 14].forEach((ry) => { body.beginPath(); body.moveTo(-14, ry); body.quadraticCurveTo(0, ry - 4, 14, ry); body.stroke(); });
+    fillPath(body, () => { body.ellipse(0, -24, 16, 17, 0.08, 0, Math.PI * 2); }, gradV(body, -40, -6, "#4d7c0f", "#1e330a"), ink, 2.6);
+    drawHatch(body, -14, 10, 14, 14, 4);
+
+    fillPath(front, () => { front.arc(-26, -14, 7, Math.PI, 0); front.arc(-18, -16, 5, Math.PI, 0); }, "#84cc16", ink, 1.8);
+    drawGlow(front, -6, -24, "#bef264", 3.4);
+    drawGlow(front, 6, -24, "#bef264", 3.4);
+    return;
+  }
+
+  // 20. ПИЯВКА-КРОВОСОС (АКТ III)
+  if (key === "leech") {
+    fillPath(back, () => {
+      back.moveTo(-16, 26); back.bezierCurveTo(-56, 36, -64, -10, -34, -22);
+      back.bezierCurveTo(-48, -4, -36, 16, -8, 12); back.closePath();
+    }, gradV(back, -22, 34, "#881337", "#2e0614"), ink, 2.6);
+
+    fillPath(body, () => {
+      body.moveTo(-26, 32); body.bezierCurveTo(-36, -26, 22, -46, 34, -10);
+      body.bezierCurveTo(42, 16, 16, 38, -26, 32); body.closePath();
+    }, gradV(body, -42, 36, "#9f1239", "#4c0519", "#170309"), "#fb7185", 2.8);
+    body.strokeStyle = "rgba(10, 2, 6, 0.72)"; body.lineWidth = 2.4;
+    [-16, -4, 8, 18].forEach((sy) => {
+      body.beginPath(); body.moveTo(-20, sy); body.quadraticCurveTo(4, sy - 6, 26, sy + 4); body.stroke();
+    });
+
+    fillPath(front, () => { front.arc(14, -12, 19, 0, Math.PI * 2); }, "#2e0614", "#fb7185", 2.6);
+    fillPath(front, () => { front.arc(14, -12, 11, 0, Math.PI * 2); }, "#080104", null);
+    front.fillStyle = "#fef3c7";
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI * 2) / 8;
+      front.beginPath();
+      front.moveTo(14 + Math.cos(a) * 16, -12 + Math.sin(a) * 16);
+      front.lineTo(14 + Math.cos(a + 0.25) * 9, -12 + Math.sin(a + 0.25) * 9);
+      front.lineTo(14 + Math.cos(a + 0.5) * 16, -12 + Math.sin(a + 0.5) * 16);
+      front.closePath(); front.fill();
+    }
+    drawGlow(front, 14, -12, "#ff2a55", 3.6);
+    return;
+  }
+
+  // 21. ТОПКИЙ ТРОЛЛЬ (АКТ III)
+  if (key === "swamp_troll") {
+    fillPath(back, () => {
+      back.moveTo(20, 28); back.lineTo(54, -42); back.lineTo(66, -34); back.lineTo(30, 34); back.closePath();
+    }, gradV(back, -42, 34, "#5c3b20", "#24160b"), ink, 2.8);
+
+    fillPath(body, () => {
+      body.moveTo(-42, 38); body.lineTo(-46, -14); body.quadraticCurveTo(-12, -46, 24, -36);
+      body.lineTo(44, -8); body.lineTo(38, 38); body.closePath();
+    }, gradV(body, -42, 38, "#15803d", "#0b4222", "#041a0d"), "#34d399", 3.0);
+    fillPath(body, () => { body.ellipse(-28, -16, 16, 12, -0.3, 0, Math.PI * 2); }, "#365314", ink, 2.0);
+    drawHatch(body, -20, 2, 20, 6, 6);
+
+    fillPath(front, () => { front.ellipse(0, -18, 18, 16, 0, 0, Math.PI * 2); }, "#166534", ink, 2.6);
+    fillPath(front, () => { front.moveTo(-4, -22); front.lineTo(5, -22); front.lineTo(1, -2); front.closePath(); }, "#22c55e", ink, 1.8);
+    fillPath(front, () => { front.moveTo(-12, -6); front.lineTo(-8, -16); front.lineTo(-4, -6); front.moveTo(12, -6); front.lineTo(8, -16); front.lineTo(4, -6); }, "#fef3c7", ink, 1.6);
+    drawGlow(front, -8, -24, "#fde047", 3.4);
+    drawGlow(front, 8, -24, "#fde047", 3.4);
+    return;
+  }
+
+  // 22. ВЕДЬМА ТРЯСИНЫ (ЭЛИТА АКТА III)
+  if (key === "bog_witch") {
+    back.strokeStyle = "#4d3828"; back.lineWidth = 4.2;
+    [-1, 1].forEach((s) => {
+      back.beginPath();
+      back.moveTo(s * 12, -32); back.quadraticCurveTo(s * 36, -54, s * 48, -42);
+      back.moveTo(s * 28, -44); back.lineTo(s * 34, -64);
+      back.moveTo(s * 18, -38); back.lineTo(s * 14, -58);
+      back.stroke();
+    });
+    fillPath(back, () => {
+      back.moveTo(-28, -16); back.lineTo(28, -16); back.lineTo(44, 42); back.lineTo(16, 32);
+      back.lineTo(0, 44); back.lineTo(-16, 32); back.lineTo(-44, 42); back.closePath();
+    }, gradV(back, -16, 44, "#1e3a1e", "#071409"), "#a3e635", 2.4);
+
+    fillPath(body, () => {
+      body.moveTo(0, -56); body.lineTo(24, -22); body.lineTo(20, 32); body.lineTo(-20, 32); body.lineTo(-24, -22); body.closePath();
+    }, gradV(body, -56, 32, "#2f4f22", "#111f0e"), ink, 2.8);
+    fillPath(body, () => { body.ellipse(0, -20, 14, 17, 0, 0, Math.PI * 2); }, "#d6c8a8", ink, 2.2);
+
+    fillPath(front, () => { front.rect(-40, -44, 4.5, 84); }, "#3f2e1e", ink, 1.8);
+    drawGlow(front, -38, -46, "#a3e635", 5.5);
+    drawGlow(front, -5, -22, "#a3e635", 3.2);
+    drawGlow(front, 5, -22, "#a3e635", 3.2);
+    return;
+  }
+
+  // 23. ВЛАДЫКА БОЛОТ (БОСС АКТА III)
+  if (key === "boss_swamp") {
+    for (let s of [-1, 1]) {
+      fillPath(back, () => {
+        back.moveTo(s * 18, 20); back.bezierCurveTo(s * 66, 20, s * 78, -28, s * 54, -52);
+        back.bezierCurveTo(s * 62, -22, s * 48, 2, s * 16, 4); back.closePath();
+      }, gradV(back, -52, 24, "#15803d", "#052e16"), "#34d399", 2.4);
+    }
+
+    fillPath(body, () => {
+      body.moveTo(-40, 42); body.lineTo(-46, -12); body.lineTo(-28, -36); body.lineTo(0, -44);
+      body.lineTo(28, -36); body.lineTo(46, -12); body.lineTo(40, 42); body.closePath();
+    }, gradV(body, -44, 42, "#065f46", "#052e16", "#02120a"), "#10b981", 3.2);
+    drawHatch(body, -24, -6, 24, 6, 7);
+
+    fillPath(front, () => {
+      front.moveTo(-18, 4); front.quadraticCurveTo(0, -8, 18, 4); front.quadraticCurveTo(0, 22, -18, 4); front.closePath();
+    }, "#041c10", "#34d399", 2.2);
+    drawGlow(front, 0, 6, "#34d399", 6.2);
+    drawGlow(front, -12, -24, "#bef264", 3.8);
+    drawGlow(front, 12, -24, "#bef264", 3.8);
+    drawGlow(front, 0, -32, "#34d399", 3.2);
+    return;
+  }
+
+  // 24. ЛЕДЯНОЙ ХРАМОВНИК (АКТ V)
+  if (key === "frost_templar") {
+    fillPath(back, () => {
+      back.moveTo(-28, -16); back.lineTo(28, -16); back.lineTo(42, 40); back.lineTo(0, 32); back.lineTo(-42, 40); back.closePath();
+    }, gradV(back, -16, 40, "#1d4ed8", "#0b1a4a"), "#60a5fa", 2.6);
+
+    fillPath(body, () => {
+      body.moveTo(-26, -12); body.lineTo(26, -12); body.lineTo(20, 34); body.lineTo(-20, 34); body.closePath();
+    }, gradV(body, -12, 34, "#dbeafe", "#60a5fa", "#1e3a8a"), ink, 2.8);
+    fillPath(body, () => {
+      body.moveTo(0, -52); body.lineTo(16, -34); body.lineTo(14, -12); body.lineTo(-14, -12); body.lineTo(-16, -34); body.closePath();
+    }, gradV(body, -52, -12, "#f0f9ff", "#3b82f6"), ink, 2.6);
+
+    fillPath(front, () => { front.rect(32, -38, 5, 78); }, "#93c5fd", ink, 2);
+    fillPath(front, () => { front.roundRect(18, -52, 32, 18, 4); }, gradV(front, -52, -34, "#e0f2fe", "#2563eb"), ink, 2.4);
+    drawGlow(front, 0, -26, "#38bdf8", 4.2);
+    return;
+  }
+
+  // 25. ХРУСТАЛЬНАЯ ГАРПИЯ (АКТ V)
+  if (key === "crystal_harpy") {
+    fillPath(back, () => {
+      back.moveTo(-8, -8); back.lineTo(-74, -44); back.lineTo(-56, -8); back.lineTo(-64, 10);
+      back.lineTo(-34, 8); back.lineTo(-14, 16); back.closePath();
+      back.moveTo(8, -8); back.lineTo(74, -44); back.lineTo(56, -8); back.lineTo(64, 10);
+      back.lineTo(34, 8); back.lineTo(14, 16); back.closePath();
+    }, gradV(back, -44, 16, "#cffafe", "#0284c7", "#0c4a6e"), "#67e8f9", 2.4);
+
+    fillPath(body, () => {
+      body.moveTo(0, -40); body.lineTo(16, -20); body.lineTo(18, 22); body.lineTo(0, 36);
+      body.lineTo(-18, 22); body.lineTo(-16, -20); body.closePath();
+    }, gradV(body, -40, 36, "#a5f3fc", "#1e3a8a", "#090f24"), ink, 2.6);
+    fillPath(body, () => { body.moveTo(-12, -30); body.lineTo(-24, -48); body.lineTo(-4, -36); body.moveTo(12, -30); body.lineTo(24, -48); body.lineTo(4, -36); }, "#67e8f9", ink, 1.8);
+
+    drawGlow(front, -6, -22, "#e0f2fe", 3.4);
+    drawGlow(front, 6, -22, "#e0f2fe", 3.4);
+    return;
+  }
+
+  // 26. ЗЕРКАЛЬНЫЙ ПОСЛУШНИК (АКТ V)
+  if (key === "mirror_acolyte") {
+    [[-40, -18], [40, -14], [-36, 16], [36, 18]].forEach(([mx, my]) => {
+      fillPath(back, () => {
+        back.moveTo(mx, my - 12); back.lineTo(mx + 9, my); back.lineTo(mx, my + 12); back.lineTo(mx - 9, my); back.closePath();
+      }, gradV(back, my - 12, my + 12, "#f5f3ff", "#6d28d9"), "#c4b5fd", 1.8);
+    });
+
+    fillPath(body, () => {
+      body.moveTo(0, -44); body.lineTo(24, -14); body.lineTo(28, 38); body.lineTo(-28, 38); body.lineTo(-24, -14); body.closePath();
+    }, gradV(body, -44, 38, "#4c1d95", "#1e1b4b", "#09071a"), "#a78bfa", 2.6);
+    fillPath(front, () => { front.ellipse(0, -20, 14, 19, 0, 0, Math.PI * 2); },
+      gradV(front, -39, -1, "#ffffff", "#a5b4fc", "#312e81"), "#e2e8f0", 2.4);
+    front.strokeStyle = "#1e1b4b"; front.lineWidth = 1.6;
+    front.beginPath(); front.moveTo(-6, -34); front.lineTo(2, -20); front.lineTo(-3, -6); front.stroke();
+    drawGlow(front, 0, -20, "#c4b5fd", 4.0);
+    return;
+  }
+
+  // 27. ИНКВИЗИТОР ИНЕЯ (ЭЛИТА АКТА V)
+  if (key === "frost_inquisitor") {
+    back.strokeStyle = "#38bdf8"; back.lineWidth = 2.4;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      back.beginPath(); back.moveTo(Math.cos(a) * 16, -24 + Math.sin(a) * 16); back.lineTo(Math.cos(a) * 46, -24 + Math.sin(a) * 46); back.stroke();
+    }
+    fillPath(body, () => {
+      body.moveTo(-30, 42); body.lineTo(-26, -14); body.lineTo(0, -54); body.lineTo(26, -14); body.lineTo(30, 42); body.closePath();
+    }, gradV(body, -54, 42, "#0284c7", "#0f172a", "#040814"), "#7dd3fc", 2.8);
+    fillPath(front, () => {
+      front.moveTo(0, -40); front.lineTo(13, -24); front.lineTo(9, -8); front.lineTo(-9, -8); front.lineTo(-13, -24); front.closePath();
+    }, gradV(front, -40, -8, "#e2e8f0", "#475569"), ink, 2.2);
+    fillPath(front, () => { front.arc(-36, 12, 11, 0, Math.PI * 2); }, "#38bdf8", ink, 2.2);
+    drawGlow(front, -36, 12, "#7dd3fc", 4.5);
+    drawGlow(front, -5, -24, "#38bdf8", 3.4);
+    drawGlow(front, 5, -24, "#38bdf8", 3.4);
+    return;
+  }
+
+  // 28. АРХИЕПИСКОП ПУСТОТЫ (БОСС АКТА V)
+  if (key === "boss_archbishop") {
+    fillPath(back, () => {
+      back.moveTo(-12, -16); back.lineTo(-82, -52); back.lineTo(-68, 22); back.lineTo(-24, 16); back.closePath();
+      back.moveTo(12, -16); back.lineTo(82, -52); back.lineTo(68, 22); back.lineTo(24, 16); back.closePath();
+    }, gradV(back, -52, 22, "#818cf8", "#1e1b4b", "#09071a"), "#93c5fd", 2.6);
+
+    fillPath(body, () => {
+      body.moveTo(-34, 44); body.lineTo(-28, -14); body.lineTo(28, -14); body.lineTo(34, 44); body.closePath();
+    }, gradV(body, -14, 44, "#312e81", "#0f172a"), "#93c5fd", 3.0);
+    fillPath(body, () => {
+      body.moveTo(0, -64); body.lineTo(18, -32); body.lineTo(14, -10); body.lineTo(-14, -10); body.lineTo(-18, -32); body.closePath();
+    }, gradV(body, -64, -10, "#e0e7ff", "#4338ca"), "#93c5fd", 2.6);
+
+    fillPath(front, () => { front.rect(38, -56, 5, 98); }, "#93c5fd", ink, 2);
+    drawGlow(front, 40.5, -56, "#a78bfa", 5.8);
+    drawGlow(front, 0, 8, "#38bdf8", 5.2);
+    drawGlow(front, -6, -24, "#67e8f9", 3.8);
+    drawGlow(front, 6, -24, "#67e8f9", 3.8);
+    return;
+  }
+
+    // 19. РУКА МАСТЕРА (ФИНАЛЬНЫЙ БОСС)
   // Космический разлом с золотыми орбитами и парящими картами
   back.strokeStyle = "#e879f9"; back.lineWidth = 2.6;
   back.save(); back.rotate(0.4); back.strokeRect(-44, -44, 88, 88); back.restore();
