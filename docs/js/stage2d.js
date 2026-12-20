@@ -1,5 +1,6 @@
 import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
 import { renderIsoHubCanvas, drawIsoHubLive } from "./hubIso.js?v=13";
+import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=14";
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -81,6 +82,7 @@ export class MonolithicStage2D {
 
   setHubMode(buildings) {
     this.mode = "hub";
+    clearActiveRig();
     this.buildings = { ...buildings };
   }
 
@@ -95,6 +97,14 @@ export class MonolithicStage2D {
       this.deathAnim = 0;
       this.hitFlash = 0;
       this.knockback = 0;
+      this.lunge = 0;
+      if (monster && hasModularRig(monster.key)) {
+        ensureMonsterRig(monster.key, () => {
+          this.lastFrameDraw = 0;
+        });
+      } else {
+        clearActiveRig();
+      }
     }
   }
 
@@ -500,10 +510,55 @@ export class MonolithicStage2D {
     const m = this.monster;
     if (!m) return;
 
-    const layers = getMonsterSpriteLayers(m.key, m.color);
     const horizonY = this.h * 0.41;
     const cx = this.w * 0.5 + (Math.random() - 0.5) * (this.hitFlash * 9);
     const baseY = horizonY + 12;
+
+    // 1. Новый модульный многокостный векторный риг (уровень Погребной крысы!)
+    const modRig = getActiveRig(m.key);
+    if (modRig) {
+      const breath = Math.sin(t * 2.9);
+      const fitH = Math.min(1.06, Math.max(0.68, (horizonY - 46) / 130));
+      const spawnS = 1 - this.spawnAnim * 0.35;
+      const deathAlpha = Math.max(0, 1 - this.deathAnim * 1.15);
+
+      // Контактная тень на каменных плитах
+      const shS = fitH * (1 - this.deathAnim * 0.65);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.76)";
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY + 3, (modRig.shadowRx || 52) * shS, (modRig.shadowRy || 12) * shS, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Подсветка элиты / босса
+      if ((m.isBoss || m.isElite) && this.deathAnim <= 0.1) {
+        const ay = baseY + (modRig.auraY || -58) * fitH;
+        const aura = ctx.createRadialGradient(cx, ay, 8, cx, ay, 88 * fitH + breath * 5);
+        aura.addColorStop(0, `${m.color}44`);
+        aura.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath(); ctx.arc(cx, ay, 92 * fitH, 0, Math.PI * 2); ctx.fill();
+      }
+
+      ctx.save();
+      ctx.translate(cx, baseY + 2);
+      ctx.scale(fitH * spawnS, fitH * spawnS);
+      ctx.globalAlpha = deathAlpha;
+      modRig.draw(ctx, {
+        t,
+        hitFlash: this.hitFlash,
+        knockback: this.knockback,
+        lunge: this.lunge,
+        spawn: this.spawnAnim,
+        death: this.deathAnim,
+        accent: m.color,
+        actId: this.actId
+      });
+      ctx.restore();
+      return;
+    }
+
+    // 2. Временный запасной рендер для Актов II–VI (до их поэтапной перерисовки)
+    const layers = getMonsterSpriteLayers(m.key, m.color);
 
     const breath = Math.sin(t * 2.9);
     const sway = Math.sin(t * 2.1);
