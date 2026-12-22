@@ -4,6 +4,7 @@
 
 const VER_ACT1 = "14";
 const VER_ACT2 = "15";
+const VER_ACT3 = "16";
 
 const MODULAR_MONSTERS = {
   // Акт I — Осаждённые Погреба
@@ -17,7 +18,13 @@ const MODULAR_MONSTERS = {
   spider:      () => import(`./monsters/spider.js?v=${VER_ACT2}`),
   ghoul:       () => import(`./monsters/ghoul.js?v=${VER_ACT2}`),
   necro:       () => import(`./monsters/necro.js?v=${VER_ACT2}`),
-  boss_knight: () => import(`./monsters/boss_knight.js?v=${VER_ACT2}`)
+  boss_knight: () => import(`./monsters/boss_knight.js?v=${VER_ACT2}`),
+  // Акт III — Гнилые Топи
+  bog_dead:    () => import(`./monsters/bog_dead.js?v=${VER_ACT3}`),
+  leech:       () => import(`./monsters/leech.js?v=${VER_ACT3}`),
+  swamp_troll: () => import(`./monsters/swamp_troll.js?v=${VER_ACT3}`),
+  bog_witch:   () => import(`./monsters/bog_witch.js?v=${VER_ACT3}`),
+  boss_swamp:  () => import(`./monsters/boss_swamp.js?v=${VER_ACT3}`)
 };
 
 const moduleCache = new Map();
