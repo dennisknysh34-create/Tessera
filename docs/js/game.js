@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=20";
+import { MonolithicStage2D } from "./stage2d.js?v=21";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -463,6 +463,15 @@ const ui = {
   tavernUpgradeBtn: document.getElementById("tavern-upgrade-btn"),
   tavernHeroStrip: document.getElementById("tavern-hero-strip"),
 
+  forgeTopBar: document.getElementById("forge-top-bar"),
+  forgeBackBtn: document.getElementById("forge-back-btn"),
+  forgeLvlBadge: document.getElementById("forge-lvl-badge"),
+  forgePanel: document.getElementById("forge-panel"),
+  forgeTitle: document.getElementById("forge-title"),
+  forgeDesc: document.getElementById("forge-desc"),
+  forgeUpgradeBtn: document.getElementById("forge-upgrade-btn"),
+  forgeMatStrip: document.getElementById("forge-mat-strip"),
+
   battlePanel: document.getElementById("battle-panel"),
   rollPhaseBox: document.getElementById("roll-phase-box"),
   rollBtn: document.getElementById("roll-btn"),
@@ -598,6 +607,8 @@ function enterHub(reason = "boot") {
   ui.arenaRoot.classList.add("hub-mode");
   ui.tavernTopBar.style.display = "none";
   ui.tavernPanel.style.display = "none";
+  ui.forgeTopBar.style.display = "none";
+  ui.forgePanel.style.display = "none";
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
@@ -671,7 +682,7 @@ function renderHub() {
             <div class="hc-desc">${descText}</div>
           </div>
           <div class="hc-actions">
-            ${b.id === "tavern" ? `<button class="enter-bldg-btn" data-enter-bldg="tavern">Войти</button>` : ""}
+            ${(b.id === "tavern" || b.id === "forge") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
             <button class="build-btn" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costStr}</button>
           </div>
         </div>
@@ -761,6 +772,7 @@ ui.hubList.addEventListener("click", (e) => {
   const enterBtn = e.target.closest("button[data-enter-bldg]");
   if (enterBtn) {
     if (enterBtn.dataset.enterBldg === "tavern") enterTavern("interior");
+    else if (enterBtn.dataset.enterBldg === "forge") enterForge();
     return;
   }
 
@@ -887,6 +899,8 @@ function enterTavern(view = "interior") {
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "none";
   ui.battlePanel.style.display = "none";
+  ui.forgeTopBar.style.display = "none";
+  ui.forgePanel.style.display = "none";
   ui.tavernTopBar.style.display = "flex";
   ui.tavernPanel.style.display = "flex";
 
@@ -1003,6 +1017,112 @@ ui.stage2dCanvas.addEventListener("click", (e) => {
   if (stage2d.hitTestHubTavern(lx, ly)) {
     enterTavern("interior");
   }
+});
+
+
+// =========================================================================
+// 6C. КУЗНИЦА МАСТЕРА — ЕДИНЫЙ ОТКРЫТЫЙ ДВОР v4.0 / ПРОКАЧКА / ТИРЫ КОВКИ
+// =========================================================================
+const FORGE_TIER_NAMES = [
+  "Заброшенное пепелище",
+  "Разжённый горн",
+  "Личная наковальня",
+  "Древние тигли",
+  "Горн Богов"
+];
+
+function enterForge() {
+  audio.unlock();
+  audio.haptic("light");
+  screenMode = "forge";
+
+  ui.choiceModal.classList.remove("open");
+  arena.setVisible(false);
+  ui.arenaRoot.classList.remove("hub-mode");
+  ui.arenaRoot.classList.add("tavern-mode");
+  ui.hubHudRow.style.display = "flex";
+  ui.runHudRow.style.display = "none";
+  ui.enemyOverlay.style.display = "none";
+  ui.runRelicsStrip.style.display = "none";
+  ui.swipeHint.style.display = "none";
+  ui.hubPanel.style.display = "none";
+  ui.battlePanel.style.display = "none";
+  ui.tavernTopBar.style.display = "none";
+  ui.tavernPanel.style.display = "none";
+  ui.forgeTopBar.style.display = "flex";
+  ui.forgePanel.style.display = "flex";
+
+  stage2d.setForgeMode(meta.buildings.forge || 0);
+  requestAnimationFrame(() => stage2d.resize());
+  renderForge();
+}
+
+function renderForge() {
+  renderTopAudioButtons();
+  ui.hubStoneVal.textContent = String(meta.stone || 0);
+  ui.hubShardsVal.textContent = String(meta.shards || 0);
+
+  const b = BUILDING_BY_ID.forge;
+  const lvl = meta.buildings.forge || 0;
+  const maxed = lvl >= b.maxLvl;
+  const cost = maxed ? null : b.costs[lvl];
+  const canBuy = !maxed && (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
+
+  ui.forgeLvlBadge.textContent = `Ур. ${lvl}/${b.maxLvl}`;
+  ui.forgeTitle.textContent = FORGE_TIER_NAMES[lvl] || b.name;
+  ui.forgeDesc.textContent = maxed
+    ? "Горн Богов полыхает: открыты все 3 тира материалов, 1 стартовая кость железная и скидка 20% в Кузне!"
+    : b.tierDescs[lvl];
+
+  if (maxed) {
+    ui.forgeUpgradeBtn.textContent = "МАКС";
+    ui.forgeUpgradeBtn.disabled = true;
+  } else {
+    const parts = [];
+    if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
+    if (cost.shards > 0) parts.push(`${cost.shards}✦`);
+    ui.forgeUpgradeBtn.textContent = `▲ ${parts.join(" ")}`;
+    ui.forgeUpgradeBtn.disabled = !canBuy;
+  }
+
+  const tiers = [
+    { req: 1, col: "#fbbf24", label: "Тир 1: Железо • Янтарь • Кварц" },
+    { req: 2, col: "#94a3b8", label: "Старт: 1 Железная кость" },
+    { req: 3, col: "#f43f5e", label: "Тир 2: Обсидиан • Рубин • Эфир" },
+    { req: 4, col: "#38bdf8", label: "Тир 3: Метеорит • Гелиотроп • Астрал (−20%)" }
+  ];
+  ui.forgeMatStrip.innerHTML = tiers.map((tr) => {
+    const on = lvl >= tr.req;
+    return `<div class="fg-mat-pill${on ? " on" : ""}"><span class="dot" style="background:${on ? tr.col : "#64748b"}"></span>${tr.label}${on ? "" : ` (Ур. ${tr.req})`}</div>`;
+  }).join("");
+
+  stage2d.setForgeMode(lvl);
+}
+
+ui.forgeBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  enterHub("forge_back");
+});
+
+ui.forgeUpgradeBtn.addEventListener("click", () => {
+  audio.unlock();
+  const b = BUILDING_BY_ID.forge;
+  const lvl = meta.buildings.forge || 0;
+  if (lvl >= b.maxLvl) return;
+  const cost = b.costs[lvl];
+  if ((meta.stone || 0) < cost.stone || (meta.shards || 0) < cost.shards) return;
+
+  meta.stone -= cost.stone;
+  meta.shards -= cost.shards;
+  meta.buildings.forge = lvl + 1;
+  storage.saveMeta(meta);
+
+  audio.playBuild();
+  stage2d.triggerBuildSparkle();
+  checkBuildAndRunAchievements();
+  if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
+  renderForge();
 });
 
 // =========================================================================
@@ -1124,6 +1244,8 @@ function enterRunScreen() {
   ui.arenaRoot.classList.remove("hub-mode", "tavern-mode");
   ui.tavernTopBar.style.display = "none";
   ui.tavernPanel.style.display = "none";
+  ui.forgeTopBar.style.display = "none";
+  ui.forgePanel.style.display = "none";
   ui.hubHudRow.style.display = "none";
   ui.runHudRow.style.display = "flex";
   ui.enemyOverlay.style.display = "block";

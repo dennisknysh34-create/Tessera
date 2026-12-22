@@ -2,6 +2,7 @@ import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
 import { renderIsoHubCanvas, drawIsoHubLive, createIsoProjector } from "./hubIso.js?v=13";
 import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=19";
 import { getActiveTavernScene, ensureTavernScene, clearTavernScene } from "./art/hub/tavernLoader.js?v=20";
+import { getActiveForgeScene, ensureForgeScene, clearForgeScene } from "./art/hub/forgeLoader.js?v=21";
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -28,6 +29,7 @@ export class MonolithicStage2D {
     this.tavernView = "interior";
     this.tavernLvl = 0;
     this.tavernHeroState = {};
+    this.forgeLvl = 0;
     this.bossPhase2 = false;
     this.buildings = { tavern: 0, forge: 0, shrine: 0, guild: 0, tower: 0 };
 
@@ -88,16 +90,28 @@ export class MonolithicStage2D {
     this.mode = "hub";
     clearActiveRig();
     clearTavernScene();
+    clearForgeScene();
     this.buildings = { ...buildings };
   }
 
   setTavernMode(view, tavernLvl, heroState = {}) {
     this.mode = "tavern";
     clearActiveRig();
+    clearForgeScene();
     this.tavernView = view === "exterior" ? "exterior" : "interior";
     this.tavernLvl = Math.max(0, Math.min(4, Number(tavernLvl) || 0));
     this.tavernHeroState = heroState || {};
     ensureTavernScene(this.tavernView, () => {
+      this.lastFrameDraw = 0;
+    });
+  }
+
+  setForgeMode(forgeLvl) {
+    this.mode = "forge";
+    clearActiveRig();
+    clearTavernScene();
+    this.forgeLvl = Math.max(0, Math.min(4, Number(forgeLvl) || 0));
+    ensureForgeScene(() => {
       this.lastFrameDraw = 0;
     });
   }
@@ -117,6 +131,7 @@ export class MonolithicStage2D {
     const changedMon = !this.monster || this.monster.key !== monster.key || this.monster.name !== monster.name || this.mode !== "battle";
     this.mode = "battle";
     clearTavernScene();
+    clearForgeScene();
     this.actId = actId;
     this.monster = monster;
     this.bossPhase2 = !!isPhase2;
@@ -798,6 +813,22 @@ export class MonolithicStage2D {
         scene.draw(ctx, t, this.tavernLvl, this.tavernHeroState);
         ctx.restore();
       }
+    } else if (this.mode === "forge") {
+      ctx.fillStyle = "#08060c";
+      ctx.fillRect(0, 0, this.w, this.h);
+      const scene = getActiveForgeScene();
+      if (scene) {
+        const sc = Math.min(this.w / scene.w, this.h / scene.h);
+        const dw = scene.w * sc;
+        const dh = scene.h * sc;
+        const ox = (this.w - dw) * 0.5;
+        const oy = (this.h - dh) * 0.5;
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.scale(sc, sc);
+        scene.draw(ctx, t, this.forgeLvl);
+        ctx.restore();
+      }
     } else {
       const battleBg = this._getBattleBackdrop(this.actId);
       ctx.drawImage(battleBg, 0, 0, this.w, this.h);
@@ -834,7 +865,7 @@ export class MonolithicStage2D {
     }
 
     // Дрейфующие угольки / пыль (внутри Таверны свой живой свет и погода)
-    if (this.mode !== "tavern") {
+    if (this.mode !== "tavern" && this.mode !== "forge") {
     const pCol = this.mode === "hub" ? "255,195,95" : this.actId === 2 ? "104,218,255" : this.actId === 3 ? "74,222,128" : this.actId === 5 ? "165,212,255" : this.actId === 6 ? (this.bossPhase2 ? "255,110,175" : "216,144,255") : "255,176,88";
     for (let i = 0; i < this.embers.length; i++) {
       const e = this.embers[i];
