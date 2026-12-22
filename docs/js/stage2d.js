@@ -1,6 +1,6 @@
 import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
 import { renderIsoHubCanvas, drawIsoHubLive } from "./hubIso.js?v=13";
-import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=15";
+import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=16";
 
 function mulberry32(seed) {
   let a = seed >>> 0;
