@@ -207,6 +207,33 @@
       background: rgba(251, 146, 60, 0.13);
       color: #ffedd5;
     }
+    .gl-title-pill {
+      padding: 5px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(250, 204, 21, 0.45);
+      background: rgba(14, 11, 20, 0.84);
+      color: #fde68a;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .gl-perk-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.03);
+      color: #8f8574;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .gl-perk-pill.on {
+      border-color: rgba(250, 204, 21, 0.52);
+      background: rgba(250, 204, 21, 0.12);
+      color: #fef3c7;
+    }
     #stage2d-canvas {
       position: absolute;
       inset: 0;
@@ -1214,6 +1241,12 @@
         <div class="tv-lvl-pill" id="forge-lvl-badge">Ур. 0/4</div>
       </div>
 
+      <div class="tavern-top-bar" id="guild-top-bar">
+        <button class="tv-back-btn" id="guild-back-btn">← Застава</button>
+        <div class="gl-title-pill">⚔ Гильдия Авантюристов</div>
+        <div class="tv-lvl-pill" id="guild-lvl-badge">Ур. 0/4</div>
+      </div>
+
       <div class="relics-strip" id="run-relics-strip"></div>
 
       <div class="enemy-overlay" id="enemy-overlay">
@@ -1286,6 +1319,18 @@
       <div class="tv-hero-strip" id="forge-mat-strip"></div>
     </div>
 
+    <!-- ПАНЕЛЬ ГИЛЬДИИ (РОТОНДА ИСПЫТАНИЙ v3.0 / ПРОКАЧКА / ПЕРКИ) -->
+    <div class="tavern-panel" id="guild-panel">
+      <div class="tv-row">
+        <div class="tv-info">
+          <div class="tv-title" id="guild-title" style="color:#facc15;">Гильдия Авантюристов</div>
+          <div class="tv-desc" id="guild-desc">...</div>
+        </div>
+        <button class="build-btn" id="guild-upgrade-btn">▲</button>
+      </div>
+      <div class="tv-hero-strip" id="guild-perk-strip"></div>
+    </div>
+
     <!-- БОЕВАЯ ПАНЕЛЬ -->
     <div class="battle-panel" id="battle-panel">
       <div class="roll-phase-box" id="roll-phase-box">
@@ -1339,7 +1384,7 @@
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
       <div class="modal-tag">ПРАВИЛА</div>
-      <div class="modal-title">TESSERA v6.9</div>
+      <div class="modal-title">TESSERA v6.10</div>
       <div class="help-list">
         <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
         <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
@@ -1360,6 +1405,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=21"></script>
+  <script type="module" src="./js/game.js?v=22"></script>
 </body>
 </html>
