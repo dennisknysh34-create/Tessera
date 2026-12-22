@@ -2,14 +2,22 @@
 // Каждый монстр хранится в отдельном файле и подгружается лениво (import()),
 // а в памяти держится только ОДИН текущий противник!
 
-const VER = "14";
+const VER_ACT1 = "14";
+const VER_ACT2 = "15";
 
 const MODULAR_MONSTERS = {
-  rat:      () => import(`./monsters/rat.js?v=${VER}`),
-  slime:    () => import(`./monsters/slime.js?v=${VER}`),
-  goblin:   () => import(`./monsters/goblin.js?v=${VER}`),
-  mimic:    () => import(`./monsters/mimic.js?v=${VER}`),
-  boss_rat: () => import(`./monsters/boss_rat.js?v=${VER}`)
+  // Акт I — Осаждённые Погреба
+  rat:         () => import(`./monsters/rat.js?v=${VER_ACT1}`),
+  slime:       () => import(`./monsters/slime.js?v=${VER_ACT1}`),
+  goblin:      () => import(`./monsters/goblin.js?v=${VER_ACT1}`),
+  mimic:       () => import(`./monsters/mimic.js?v=${VER_ACT1}`),
+  boss_rat:    () => import(`./monsters/boss_rat.js?v=${VER_ACT1}`),
+  // Акт II — Забытые Катакомбы
+  skeleton:    () => import(`./monsters/skeleton.js?v=${VER_ACT2}`),
+  spider:      () => import(`./monsters/spider.js?v=${VER_ACT2}`),
+  ghoul:       () => import(`./monsters/ghoul.js?v=${VER_ACT2}`),
+  necro:       () => import(`./monsters/necro.js?v=${VER_ACT2}`),
+  boss_knight: () => import(`./monsters/boss_knight.js?v=${VER_ACT2}`)
 };
 
 const moduleCache = new Map();
