@@ -1,6 +1,6 @@
 import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
 import { renderIsoHubCanvas, drawIsoHubLive } from "./hubIso.js?v=13";
-import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=18";
+import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=19";
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -551,7 +551,8 @@ export class MonolithicStage2D {
         spawn: this.spawnAnim,
         death: this.deathAnim,
         accent: m.color,
-        actId: this.actId
+        actId: this.actId,
+        bossPhase2: this.bossPhase2
       });
       ctx.restore();
       return;

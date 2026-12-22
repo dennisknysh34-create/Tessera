@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=18";
+import { MonolithicStage2D } from "./stage2d.js?v=19";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
