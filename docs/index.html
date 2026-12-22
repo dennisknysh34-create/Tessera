@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Tessera</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #09070c;
+      color: #ede2cc;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100dvh;
+    }
+
+    /* МОНОЛИТНАЯ АРЕНА / ИЗОМЕТРИЧЕСКАЯ ЗАСТАВА */
+    .arena-root {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      overflow: hidden;
+      background: #09070c;
+    }
+    .arena-root.hub-mode {
+      flex: 0 0 42dvh;
+      min-height: 218px;
+      max-height: 300px;
+    }
+    #stage2d-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+    }
+
+    /* ПРОЗРАЧНЫЙ 3D-СЛОЙ КУБИКОВ НА КАМЕННОМ ПОЛУ (НАЧИНАЕТСЯ ПОСЛЕ ПОЛОСЫ АТАК) */
+    #canvas-wrap {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      bottom: 0;
+      z-index: 2;
+      touch-action: none;
+    }
+    #canvas-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #labels-layer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      bottom: 0;
+      z-index: 3;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .die-badge {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(10, 8, 14, 0.88);
+      border: 1px solid rgba(212, 175, 55, 0.55);
+      color: #f7e4b2;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .die-badge.rune { border-color: #38bdf8; color: #e0f2fe; }
+    .die-badge.crit { border-color: #fde047; color: #fff6c9; }
+    .die-badge.fumble { border-color: #f87171; color: #fca5a5; }
+    .die-badge.selected {
+      border: 2px solid #fde047;
+      background: rgba(54, 36, 10, 0.96);
+      color: #fff8d6;
+      box-shadow: 0 0 14px rgba(253, 224, 71, 0.9);
+      transform: translate(-50%, -50%) scale(1.18);
+      z-index: 4;
+    }
+    .rune-tag { color: #38bdf8; font-size: 10px; }
+
+    /* ВЕРХНИЙ HUD */
+    .top-hud-bar {
+      position: absolute;
+      top: 6px;
+      left: 8px;
+      right: 8px;
+      z-index: 7;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+      pointer-events: none;
+    }
+    .hud-left, .hud-right {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+    .pill {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 7px;
+      border-radius: 7px;
+      background: rgba(8, 6, 12, 0.85);
+      border: 1px solid rgba(196, 154, 72, 0.42);
+      font-size: 11px;
+      font-weight: 700;
+      color: #f3d27a;
+      white-space: nowrap;
+    }
+    .pill.hp { border-color: rgba(239, 68, 68, 0.58); color: #fecaca; }
+    .pill.shield { display: none; border-color: rgba(56, 189, 248, 0.65); color: #bae6fd; }
+    .pill.focus { border-color: rgba(125, 211, 252, 0.6); color: #e0f2fe; }
+    .pill.shards { border-color: rgba(192, 132, 252, 0.55); color: #e9d5ff; }
+    .pill.act { border-color: rgba(255, 255, 255, 0.16); color: #d8ccb8; font-size: 10px; }
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid rgba(196, 154, 72, 0.35);
+      background: rgba(8, 6, 12, 0.85);
+      color: #e6dac3;
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .icon-btn:active { transform: scale(0.92); }
+
+    .relics-strip {
+      position: absolute;
+      top: 37px;
+      left: 8px;
+      z-index: 6;
+      display: none;
+      gap: 4px;
+    }
+    .relic-dot {
+      width: 21px;
+      height: 21px;
+      border-radius: 6px;
+      border: 1px solid;
+      background: rgba(8, 6, 12, 0.84);
+      font-size: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* ОВЕРЛЕЙ ВРАГА: ИМЯ СВЕРХУ + ПОСТОЯННЫЕ СЛОТЫ ПО БОКАМ + ЕЖЕХОДНЫЕ АТАКИ У НОГ */
+    .enemy-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 6;
+      display: none;
+      pointer-events: none;
+    }
+    .enemy-title-box {
+      position: absolute;
+      top: 36px;
+      left: 74px;
+      right: 74px;
+      text-align: center;
+      text-shadow: 0 2px 6px #000;
+    }
+    .enemy-name {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #fff3d6;
+      background: rgba(8, 6, 12, 0.62);
+      border: 1px solid rgba(212, 175, 55, 0.28);
+      border-radius: 999px;
+      padding: 2px 10px;
+      display: inline-block;
+    }
+    .enemy-trait {
+      display: none;
+      font-size: 9px;
+      color: #fca5a5;
+      margin-top: 2px;
+      background: rgba(16, 6, 8, 0.78);
+      border-radius: 6px;
+      padding: 1px 6px;
+    }
+
+    /* БОКОВЫЕ КОЛОНКИ ПОСТОЯННЫХ СЛОТОВ ЖИЗНИ */
+    .slots-col {
+      position: absolute;
+      top: 62px;
+      width: 68px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      pointer-events: auto;
+    }
+    .slots-col.left { left: 6px; }
+    .slots-col.right { right: 6px; }
+    .slot-tile {
+      width: 100%;
+      padding: 4px 4px;
+      border-radius: 8px;
+      border: 1.5px solid rgba(212, 175, 55, 0.52);
+      background: rgba(12, 9, 18, 0.88);
+      color: #f6e7c2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.72);
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .slot-tile:active:not(:disabled) { transform: scale(0.93); }
+    .slot-tile.armored { border-color: #93c5fd; }
+    .slot-tile.valid {
+      border-color: #4ade80;
+      box-shadow: 0 0 13px rgba(74, 222, 128, 0.78);
+      transform: translateY(-1px);
+    }
+    .slot-tile.done {
+      opacity: 0.30;
+      border-color: rgba(110, 231, 183, 0.45);
+      background: rgba(10, 24, 18, 0.6);
+      cursor: default;
+    }
+    .s-cond {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.05;
+    }
+    .s-arm { font-size: 9px; color: #93c5fd; letter-spacing: -1px; }
+
+    /* ЕЖЕХОДНЫЕ КРАСНЫЕ АТАКИ ВРАГА (ПОЛОСА У НОГ — НИКОГДА НЕ ПЕРЕКРЫВАЕТ МОНСТРА!) */
+    .enemy-attacks {
+      position: absolute;
+      top: 43%;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .atk-tile {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      border: 1.5px solid #ef4444;
+      background: linear-gradient(180deg, rgba(105, 16, 22, 0.94), rgba(36, 7, 10, 0.94));
+      color: #fee2e2;
+      font-size: 11.5px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.78);
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .atk-tile:active:not(:disabled) { transform: scale(0.94); }
+    .atk-tile.valid {
+      border-color: #fde047;
+      box-shadow: 0 0 14px rgba(253, 224, 71, 0.8);
+      transform: translateY(-2px);
+    }
+    .atk-tile.done {
+      opacity: 0.36;
+      border-color: rgba(110, 231, 183, 0.45);
+      background: rgba(12, 26, 20, 0.72);
+      color: #86efac;
+      cursor: default;
+    }
+    .atk-dmg { color: #fca5a5; }
+    .atk-cond {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 12.5px;
+      color: #fff3d6;
+    }
+
+    #swipe-hint {
+      position: absolute;
+      bottom: 7px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 6;
+      font-size: 10.5px;
+      color: rgba(240, 222, 184, 0.88);
+      background: rgba(8, 6, 12, 0.82);
+      padding: 4px 11px;
+      border-radius: 999px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    #toast-box {
+      position: absolute;
+      bottom: 34px;
+      left: 50%;
+      transform: translate(-50%, 8px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 12;
+      background: rgba(14, 11, 22, 0.94);
+      border: 1px solid rgba(224, 180, 78, 0.55);
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #ffe69c;
+      text-align: center;
+      max-width: 90%;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #toast-box.show { opacity: 1; transform: translate(-50%, 0); }
+
+    /* ТОСТ ОТКРЫТИЯ ДОСТИЖЕНИЯ */
+    #ach-banner {
+      position: fixed;
+      top: 42px;
+      left: 50%;
+      transform: translate(-50%, -18px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 70;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 90%;
+      max-width: 330px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #271b36, #130e1c);
+      border: 1px solid #facc15;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.85);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #ach-banner.show { opacity: 1; transform: translate(-50%, 0); }
+    .ach-ic { font-size: 20px; flex-shrink: 0; }
+    .ach-txt { display: flex; flex-direction: column; gap: 1px; }
+    .ach-txt b { font-size: 11.5px; color: #fde047; }
+    .ach-txt span { font-size: 10px; color: #dfd4be; line-height: 1.2; }
+
+    /* ПАНЕЛЬ МАСТЕРА ПОДЗЕМЕЛИЙ */
+    .dm-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      min-height: 44px;
+      background: linear-gradient(180deg, #16111d, #0e0b14);
+      border-top: 1px solid rgba(196, 154, 72, 0.30);
+      border-bottom: 1px solid rgba(196, 154, 72, 0.28);
+      cursor: pointer;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+    .dm-bar.has-more { border-bottom-color: #f3cd66; }
+    .dm-bar.mood-boss { background: linear-gradient(180deg, #210e12, #14080a); border-bottom-color: rgba(248, 113, 113, 0.65); }
+    .dm-bar.mood-awe  { background: linear-gradient(180deg, #1a0f29, #10091a); border-bottom-color: rgba(192, 132, 252, 0.65); }
+    .dm-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid rgba(196, 154, 72, 0.48);
+      background: #08060c;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .dm-content { flex: 1; min-width: 0; }
+    .dm-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .dm-title {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      color: #c7a968;
+    }
+    .dm-next-badge {
+      display: none;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(243, 205, 102, 0.22);
+      border: 1px solid rgba(243, 205, 102, 0.68);
+      color: #ffe99e;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .dm-text {
+      font-size: 11px;
+      line-height: 1.24;
+      color: #f0e6d2;
+      margin-top: 1px;
+    }
+
+    /* ПАНЕЛЬ ЗАСТАВЫ (HUB) — 4 ВКЛАДКИ */
+    .hub-panel {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: #0c0a12;
+      padding: 7px 10px calc(9px + env(safe-area-inset-bottom, 0px));
+      gap: 7px;
+    }
+    .hub-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .hub-tab {
+      padding: 7px 3px;
+      border-radius: 8px;
+      border: 1px solid rgba(196, 154, 72, 0.24);
+      background: rgba(255, 255, 255, 0.04);
+      color: #b8ac96;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .hub-tab.active {
+      border-color: #f3cd66;
+      background: rgba(243, 205, 102, 0.15);
+      color: #fff3d4;
+    }
+    .hub-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .hub-card {
+      width: 100%;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 9px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.035);
+      color: #ede2cc;
+    }
+    .class-card { cursor: pointer; }
+    .class-card.selected {
+      border-color: #f3cd66;
+      background: rgba(243, 205, 102, 0.12);
+    }
+    .class-card.seal-on {
+      border-color: #ef4444;
+      background: rgba(220, 38, 38, 0.14);
+    }
+    .class-card:disabled { opacity: 0.45; cursor: default; }
+    .hc-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid;
+      background: rgba(0, 0, 0, 0.35);
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .hc-info { flex: 1; min-width: 0; }
+    .hc-title { font-size: 12px; font-weight: 700; }
+    .hc-title span { font-size: 9.5px; color: #9c8f78; margin-left: 4px; }
+    .hc-desc { font-size: 10.5px; color: #b8ad9a; margin-top: 2px; line-height: 1.24; }
+    .build-btn {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid #cfa045;
+      background: linear-gradient(180deg, #4b3515, #281a08);
+      color: #ffe8a3;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .build-btn.shard-btn {
+      border-color: #c084fc;
+      background: linear-gradient(180deg, #4c1d95, #2e1065);
+      color: #f3e8ff;
+    }
+    .build-btn:disabled { opacity: 0.34; cursor: default; }
+    .seal-check {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 4px 7px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.07);
+      flex-shrink: 0;
+    }
+    .seal-summary {
+      font-size: 11px;
+      color: #d4c8b2;
+      text-align: center;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .seal-lock-box {
+      padding: 16px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(192, 132, 252, 0.35);
+      background: rgba(88, 28, 135, 0.14);
+      text-align: center;
+    }
+    .sl-title { font-family: "Cinzel", Georgia, serif; font-size: 14px; color: #e9d5ff; }
+    .sl-desc { font-size: 11.5px; color: #c7bcd6; margin-top: 6px; line-height: 1.38; }
+
+    /* АЛТАРЬ ГРАНЕЙ (ПЕРЕКЛЮЧАТЕЛИ A / B) */
+    .altar-card {
+      padding: 8px 9px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(192, 132, 252, 0.30);
+    }
+    .ac-head {
+      font-size: 11px;
+      font-weight: 700;
+      color: #d8b4fe;
+      margin-bottom: 6px;
+    }
+    .ac-head span { font-size: 9.5px; color: #9c8f78; font-weight: 500; margin-left: 4px; }
+    .ac-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .altar-opt {
+      text-align: left;
+      padding: 6px 7px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(0, 0, 0, 0.25);
+      color: #b8ac96;
+      cursor: pointer;
+    }
+    .altar-opt.active {
+      border-color: #c084fc;
+      background: rgba(168, 85, 247, 0.20);
+      color: #faf5ff;
+    }
+    .ao-t { font-size: 10.5px; font-weight: 700; color: #f3e8ff; }
+    .ao-d { font-size: 9.5px; color: #c4b8ce; margin-top: 2px; line-height: 1.22; }
+
+    .hub-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    /* ПАНЕЛЬ БОЯ */
+    .battle-panel {
+      display: none;
+      flex-direction: column;
+      background: #0a080f;
+      padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+      gap: 5px;
+      flex-shrink: 0;
+      z-index: 12;
+    }
+    .roll-phase-box, .solve-phase-box {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .pouch-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pouch-preview { display: flex; flex-wrap: wrap; gap: 4px; }
+    .p-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      display: inline-block;
+    }
+    .retreat-btn {
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      color: #b8ac96;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .hand-row {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .slot-tile.drag-hover,
+    .atk-tile.drag-hover,
+    .shield-btn.drag-hover {
+      border-color: #fff2a6 !important;
+      box-shadow: 0 0 18px rgba(253, 224, 71, 0.95) !important;
+      transform: scale(1.08) !important;
+    }
+    .drag-svg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 55;
+      display: none;
+    }
+    .drag-ghost {
+      position: fixed;
+      left: 0;
+      top: 0;
+      transform: translate(-50%, -50%) scale(0.9);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 60;
+      min-width: 54px;
+      padding: 5px 9px;
+      border-radius: 10px;
+      border: 2px solid #fde047;
+      background: rgba(24, 17, 34, 0.95);
+      color: #fff8d6;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85), 0 0 14px rgba(253, 224, 71, 0.55);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      transition: opacity 0.08s ease, border-color 0.1s ease;
+    }
+    .drag-ghost.show { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+    .drag-ghost.valid-drop {
+      border-color: #4ade80;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85), 0 0 18px rgba(74, 222, 128, 0.85);
+    }
+    .drag-ghost.invalid-drop {
+      border-color: #f87171;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85), 0 0 16px rgba(248, 113, 113, 0.78);
+    }
+    .dg-val {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.05;
+    }
+    .dg-sub {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 9.5px;
+      color: #d6c8ad;
+    }
+
+    .hand-die {
+      touch-action: none;
+      min-width: 48px;
+      padding: 4px 7px;
+      border-radius: 8px;
+      border: 1.5px solid rgba(212, 175, 55, 0.38);
+      background: rgba(255, 255, 255, 0.05);
+      color: #fff3d6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      cursor: pointer;
+    }
+    .hand-die.in-rune {
+      border-color: rgba(56, 189, 248, 0.7);
+      background: rgba(14, 116, 144, 0.18);
+    }
+    .hand-die.forbidden {
+      border-color: #ef4444;
+      background: rgba(153, 27, 27, 0.32);
+    }
+    .hand-die.selected {
+      border-color: #fde047;
+      background: rgba(250, 204, 21, 0.20);
+      box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
+      transform: translateY(-2px);
+    }
+    .hand-die.used { opacity: 0.25; cursor: default; transform: none; }
+    .hd-val {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.05;
+    }
+    .hd-sub {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 9px;
+      color: #c2b69e;
+    }
+
+    /* ОДНА СТРОКА НАВЫКОВ: +1, -1 + СПЕЦНАВЫКИ */
+    .skills-row {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+    }
+    .skill-btn {
+      padding: 5px 2px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.045);
+      color: #f3e8d2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      cursor: pointer;
+    }
+    .skill-btn.base-sk { background: rgba(255, 255, 255, 0.075); }
+    .skill-btn:active:not(:disabled) { transform: scale(0.95); }
+    .skill-btn:disabled { opacity: 0.28; cursor: default; }
+    .sk-lbl { font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .sk-cost { font-size: 9px; color: #bae6fd; font-weight: 700; }
+
+    .solve-actions {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 6px;
+    }
+    .shield-btn {
+      padding: 8px 7px;
+      border-radius: 9px;
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      background: linear-gradient(180deg, #164e63, #082f49);
+      color: #e0f2fe;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .shield-btn:disabled { opacity: 0.35; cursor: default; }
+    .end-turn-btn {
+      padding: 8px 7px;
+      border-radius: 9px;
+      border: 1px solid #4ade80;
+      background: linear-gradient(180deg, #14532d, #052e16);
+      color: #dcfce7;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .end-turn-btn.danger {
+      border-color: #f87171;
+      background: linear-gradient(180deg, #7f1d1d, #450a0a);
+      color: #fee2e2;
+    }
+
+    .roll-btn {
+      flex: 1;
+      width: 100%;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid #cfa045;
+      background: linear-gradient(180deg, #523814, #261808);
+      color: #ffe9a8;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      cursor: pointer;
+    }
+    .roll-btn:active:not(:disabled) { transform: scale(0.98); }
+    .roll-btn:disabled { opacity: 0.45; }
+    .sec-btn {
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(212, 175, 55, 0.38);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f0e2c0;
+      font-size: 11.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* МОДАЛКИ */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 4, 8, 0.86);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 50;
+    }
+    .modal-backdrop.open { opacity: 1; pointer-events: auto; }
+    .modal-box {
+      width: 100%;
+      max-width: 356px;
+      max-height: 86dvh;
+      overflow-y: auto;
+      background: linear-gradient(180deg, #1b1523, #0f0c15);
+      border: 1px solid rgba(196, 154, 72, 0.52);
+      border-radius: 14px;
+      padding: 15px 13px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88);
+    }
+    .modal-tag {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #d4a64a;
+      text-align: center;
+    }
+    .modal-title {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 16.5px;
+      color: #f5d47a;
+      text-align: center;
+      margin-top: 3px;
+    }
+    .modal-sub {
+      font-size: 11.5px;
+      color: #cfc3ae;
+      text-align: center;
+      margin-top: 5px;
+      line-height: 1.35;
+    }
+    .choice-list {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .modal-card {
+      width: 100%;
+      text-align: left;
+      padding: 10px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(212, 175, 55, 0.36);
+      background: rgba(255, 255, 255, 0.045);
+      color: #f5ead6;
+      cursor: pointer;
+    }
+    .modal-card:disabled { opacity: 0.35; cursor: default; }
+    .modal-card:active:not(:disabled) { transform: scale(0.98); background: rgba(243, 205, 102, 0.14); }
+    .mc-tag { font-size: 9px; font-weight: 700; letter-spacing: 0.7px; }
+    .mc-title { font-size: 13px; font-weight: 700; color: #fff4d6; margin-top: 1px; }
+    .mc-desc { font-size: 11px; color: #b8ac98; margin-top: 2px; line-height: 1.28; }
+    .choice-footer {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .camp-branch-box {
+      padding: 9px;
+      border-radius: 10px;
+      border: 1px solid rgba(251, 146, 60, 0.4);
+      background: rgba(255, 255, 255, 0.035);
+    }
+    .branch-grid {
+      margin-top: 6px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    .branch-btn {
+      padding: 7px 4px;
+      border-radius: 8px;
+      border: 1px solid;
+      background: rgba(255, 255, 255, 0.05);
+      color: #f3e8d2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      cursor: pointer;
+    }
+    .branch-btn:disabled { opacity: 0.32; cursor: default; }
+    .br-top { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; }
+    .br-fx { font-size: 9.5px; font-weight: 700; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .sum-box {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .sum-lbl { font-size: 10px; color: #a89c86; text-transform: uppercase; }
+    .sum-val { font-family: "Cinzel", Georgia, serif; font-size: 18px; font-weight: 700; color: #f3d27a; margin-top: 4px; }
+
+    /* КОДЕКС 30 ДОСТИЖЕНИЙ */
+    .codex-list {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 55dvh;
+      overflow-y: auto;
+    }
+    .codex-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.025);
+      opacity: 0.55;
+    }
+    .codex-row.done {
+      opacity: 1;
+      border-color: rgba(250, 204, 21, 0.42);
+      background: rgba(250, 204, 21, 0.08);
+    }
+    .cx-ic { font-size: 16px; width: 26px; text-align: center; flex-shrink: 0; }
+    .cx-info { flex: 1; min-width: 0; }
+    .cx-name { font-size: 11.5px; font-weight: 700; color: #fff3d6; }
+    .cx-name span { font-size: 9px; color: #9c8f78; margin-left: 4px; font-weight: 600; }
+    .cx-desc { font-size: 10px; color: #bdb19c; margin-top: 1px; line-height: 1.2; }
+    .cx-mark { font-size: 13px; font-weight: 700; color: #4ade80; flex-shrink: 0; }
+
+    .help-list {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 12px;
+      color: #d6cbb8;
+      line-height: 1.35;
+    }
+    .help-list b { color: #ffe388; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="arena-root hub-mode" id="arena-root">
+      <canvas id="stage2d-canvas"></canvas>
+      <div id="canvas-wrap"></div>
+      <div id="labels-layer"></div>
+
+      <div class="top-hud-bar">
+        <div class="hud-left" id="hub-hud-row">
+          <div class="pill">Застава</div>
+          <div class="pill">🪨 <span id="hub-stone-val">0</span></div>
+          <div class="pill shards">✦ <span id="hub-shards-val">0</span></div>
+        </div>
+
+        <div class="hud-left" id="run-hud-row" style="display:none;">
+          <div class="pill hp">❤️ <span id="run-hp-val">12/12</span></div>
+          <div class="pill shield" id="run-shield-pill">🛡 <span id="run-shield-val">0</span></div>
+          <div class="pill focus">✦ <span id="run-focus-val">1/6</span></div>
+          <div class="pill">🪙 <span id="run-gold-val">0</span></div>
+          <div class="pill act" id="run-act-badge">Акт 1 • 1/6</div>
+        </div>
+
+        <div class="hud-right">
+          <button class="icon-btn" id="ach-btn" title="Достижения">🏆</button>
+          <button class="icon-btn" id="music-btn" title="Музыка">🎵</button>
+          <button class="icon-btn" id="mute-btn" title="Звуки">🔊</button>
+          <button class="icon-btn" id="help-btn" title="Памятка">?</button>
+        </div>
+      </div>
+
+      <div class="relics-strip" id="run-relics-strip"></div>
+
+      <div class="enemy-overlay" id="enemy-overlay">
+        <div class="enemy-title-box">
+          <div class="enemy-name" id="enemy-name">Погребная крыса</div>
+          <div class="enemy-trait" id="enemy-trait"></div>
+        </div>
+        <div class="slots-col left" id="slots-left"></div>
+        <div class="slots-col right" id="slots-right"></div>
+        <div class="enemy-attacks" id="enemy-attacks"></div>
+      </div>
+
+      <div id="swipe-hint" style="display:none;">Свайпни по плитам перед врагом • Круг даёт +1 Фокус</div>
+      <div id="toast-box"></div>
+    </div>
+
+    <div class="dm-bar mood-narrative" id="dm-bar">
+      <div class="dm-avatar mood-narrative" id="dm-avatar">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+          <path d="M12 3C7.5 3 4.5 7 4 14l2.5 5h11L20 14C19.5 7 16.5 3 12 3z" fill="#21192e" stroke="#d4a64a" stroke-width="1.5"/>
+          <circle cx="9.2" cy="11.5" r="1.4" fill="#ffe37d"/>
+          <circle cx="14.8" cy="11.5" r="1.4" fill="#ffe37d"/>
+        </svg>
+      </div>
+      <div class="dm-content">
+        <div class="dm-head-row">
+          <div class="dm-title">Мастер Подземелий</div>
+          <div class="dm-next-badge" id="dm-next-badge">далее ▶</div>
+        </div>
+        <div class="dm-text" id="dm-text">...</div>
+      </div>
+    </div>
+
+    <!-- ХАБ: ЗАСТАВА / АЛТАРЬ / КЛАССЫ / ПЕЧАТИ -->
+    <div class="hub-panel" id="hub-panel">
+      <div class="hub-tabs">
+        <button class="hub-tab active" id="hub-tab-build">⚒ База</button>
+        <button class="hub-tab" id="hub-tab-altar">✦ Алтарь</button>
+        <button class="hub-tab" id="hub-tab-classes">⚔ Классы</button>
+        <button class="hub-tab" id="hub-tab-seals">🔥 Печати</button>
+      </div>
+      <div class="hub-list" id="hub-list"></div>
+      <div class="hub-actions">
+        <button class="sec-btn" id="hub-continue-btn" style="display:none;">▶ Продолжить</button>
+        <button class="roll-btn" id="hub-start-btn">⚔ В СПУСК</button>
+      </div>
+    </div>
+
+    <!-- БОЕВАЯ ПАНЕЛЬ -->
+    <div class="battle-panel" id="battle-panel">
+      <div class="roll-phase-box" id="roll-phase-box">
+        <div class="pouch-bar">
+          <div class="pouch-preview" id="pouch-preview"></div>
+          <button class="retreat-btn" id="retreat-hub-btn">В Заставу</button>
+        </div>
+        <button class="roll-btn" id="roll-btn">🎲 БРОСИТЬ КОСТИ</button>
+      </div>
+
+      <div class="solve-phase-box" id="solve-phase-box" style="display:none;">
+        <div class="hand-row" id="hand-row"></div>
+        <div class="skills-row" id="skills-row"></div>
+        <div class="solve-actions">
+          <button class="shield-btn" id="shield-btn">🛡 В Щит</button>
+          <button class="end-turn-btn" id="end-turn-btn">Конец хода</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="ach-banner"></div>
+  <svg class="drag-svg" id="drag-svg" aria-hidden="true">
+    <line id="drag-line" x1="0" y1="0" x2="0" y2="0" stroke="#fde047" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round" opacity="0.82"></line>
+  </svg>
+  <div class="drag-ghost" id="drag-ghost"></div>
+
+  <!-- МОДАЛКА ВЫБОРА -->
+  <div class="modal-backdrop" id="choice-modal">
+    <div class="modal-box">
+      <div class="modal-tag" id="choice-tag">НАГРАДА</div>
+      <div class="modal-title" id="choice-title">Выбери</div>
+      <div class="modal-sub" id="choice-sub"></div>
+      <div class="choice-list" id="choice-list"></div>
+      <div class="choice-footer" id="choice-footer"></div>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА 30 ДОСТИЖЕНИЙ -->
+  <div class="modal-backdrop" id="codex-modal">
+    <div class="modal-box">
+      <div class="modal-tag">ЗАЛ СЛАВЫ</div>
+      <div class="modal-title">🏆 Достижения (30)</div>
+      <div class="modal-sub" id="codex-progress">Открыто: 0 / 30</div>
+      <div class="codex-list" id="codex-list"></div>
+      <button class="roll-btn" id="codex-close" style="margin-top:12px;padding:10px;font-size:13px;">ЗАКРЫТЬ</button>
+    </div>
+  </div>
+
+  <!-- СПРАВКА -->
+  <div class="modal-backdrop" id="help-modal">
+    <div class="modal-box">
+      <div class="modal-tag">ПРАВИЛА</div>
+      <div class="modal-title">TESSERA v6.4</div>
+      <div class="help-list">
+        <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
+        <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
+        <div>🛡 <b>Броня и Щит:</b> 🛡/🛡🛡 требует доп. ударов или бронебойных материалов. В <b>Щит</b> можно вложить максимум <b>1 кость за ход</b> (блок = половина грани с округлением вверх).</div>
+        <div>✨ <b>Навыки:</b> <b>+1</b> и <b>−1</b> закреплены навсегда; рядом — до 3 спецнавыков твоего класса.</div>
+        <div>🏰 <b>Застава и Алтарь:</b> добытые <b>Камень 🪨</b> и <b>Осколки ✦</b> остаются навсегда — строй 5 зданий, настраивай аспекты Алтаря и открывай Печати Испытаний!</div>
+      </div>
+      <button class="roll-btn" id="help-close" style="margin-top:14px;padding:10px;font-size:13px;">ПОНЯТНО</button>
+    </div>
+  </div>
+
+  <div id="err-box" style="display:none;position:fixed;inset:12px;top:auto;z-index:999;background:#2a0b10;border:1px solid #ff6b6b;color:#ffd6d6;padding:10px 12px;border-radius:10px;font-size:12px;word-break:break-word;"></div>
+  <script>
+    const showErr = (msg) => {
+      const el = document.getElementById("err-box");
+      if (el) { el.style.display = "block"; el.textContent = "Ошибка: " + msg; }
+    };
+    window.addEventListener("error", (e) => showErr(e.message || e.error));
+    window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
+  </script>
+  <script type="module" src="./js/game.js?v=16"></script>
+</body>
+</html>
