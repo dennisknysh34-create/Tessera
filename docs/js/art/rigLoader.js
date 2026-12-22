@@ -6,32 +6,39 @@ const VER_ACT1 = "14";
 const VER_ACT2 = "15";
 const VER_ACT3 = "16";
 const VER_ACT4 = "17";
+const VER_ACT5 = "18";
 
 const MODULAR_MONSTERS = {
   // Акт I — Осаждённые Погреба
-  rat:         () => import(`./monsters/rat.js?v=${VER_ACT1}`),
-  slime:       () => import(`./monsters/slime.js?v=${VER_ACT1}`),
-  goblin:      () => import(`./monsters/goblin.js?v=${VER_ACT1}`),
-  mimic:       () => import(`./monsters/mimic.js?v=${VER_ACT1}`),
-  boss_rat:    () => import(`./monsters/boss_rat.js?v=${VER_ACT1}`),
+  rat:              () => import(`./monsters/rat.js?v=${VER_ACT1}`),
+  slime:            () => import(`./monsters/slime.js?v=${VER_ACT1}`),
+  goblin:           () => import(`./monsters/goblin.js?v=${VER_ACT1}`),
+  mimic:            () => import(`./monsters/mimic.js?v=${VER_ACT1}`),
+  boss_rat:         () => import(`./monsters/boss_rat.js?v=${VER_ACT1}`),
   // Акт II — Забытые Катакомбы
-  skeleton:    () => import(`./monsters/skeleton.js?v=${VER_ACT2}`),
-  spider:      () => import(`./monsters/spider.js?v=${VER_ACT2}`),
-  ghoul:       () => import(`./monsters/ghoul.js?v=${VER_ACT2}`),
-  necro:       () => import(`./monsters/necro.js?v=${VER_ACT2}`),
-  boss_knight: () => import(`./monsters/boss_knight.js?v=${VER_ACT2}`),
+  skeleton:         () => import(`./monsters/skeleton.js?v=${VER_ACT2}`),
+  spider:           () => import(`./monsters/spider.js?v=${VER_ACT2}`),
+  ghoul:            () => import(`./monsters/ghoul.js?v=${VER_ACT2}`),
+  necro:            () => import(`./monsters/necro.js?v=${VER_ACT2}`),
+  boss_knight:      () => import(`./monsters/boss_knight.js?v=${VER_ACT2}`),
   // Акт III — Гнилые Топи
-  bog_dead:    () => import(`./monsters/bog_dead.js?v=${VER_ACT3}`),
-  leech:       () => import(`./monsters/leech.js?v=${VER_ACT3}`),
-  swamp_troll: () => import(`./monsters/swamp_troll.js?v=${VER_ACT3}`),
-  bog_witch:   () => import(`./monsters/bog_witch.js?v=${VER_ACT3}`),
-  boss_swamp:  () => import(`./monsters/boss_swamp.js?v=${VER_ACT3}`),
+  bog_dead:         () => import(`./monsters/bog_dead.js?v=${VER_ACT3}`),
+  leech:            () => import(`./monsters/leech.js?v=${VER_ACT3}`),
+  swamp_troll:      () => import(`./monsters/swamp_troll.js?v=${VER_ACT3}`),
+  bog_witch:        () => import(`./monsters/bog_witch.js?v=${VER_ACT3}`),
+  boss_swamp:       () => import(`./monsters/boss_swamp.js?v=${VER_ACT3}`),
   // Акт IV — Пылающая Кузня Глубин
-  orc:         () => import(`./monsters/orc.js?v=${VER_ACT4}`),
-  armor:       () => import(`./monsters/armor.js?v=${VER_ACT4}`),
-  golem:       () => import(`./monsters/golem.js?v=${VER_ACT4}`),
-  wyvern:      () => import(`./monsters/wyvern.js?v=${VER_ACT4}`),
-  boss_dragon: () => import(`./monsters/boss_dragon.js?v=${VER_ACT4}`)
+  orc:              () => import(`./monsters/orc.js?v=${VER_ACT4}`),
+  armor:            () => import(`./monsters/armor.js?v=${VER_ACT4}`),
+  golem:            () => import(`./monsters/golem.js?v=${VER_ACT4}`),
+  wyvern:           () => import(`./monsters/wyvern.js?v=${VER_ACT4}`),
+  boss_dragon:      () => import(`./monsters/boss_dragon.js?v=${VER_ACT4}`),
+  // Акт V — Замёрзший Собор
+  frost_templar:    () => import(`./monsters/frost_templar.js?v=${VER_ACT5}`),
+  crystal_harpy:    () => import(`./monsters/crystal_harpy.js?v=${VER_ACT5}`),
+  mirror_acolyte:   () => import(`./monsters/mirror_acolyte.js?v=${VER_ACT5}`),
+  frost_inquisitor: () => import(`./monsters/frost_inquisitor.js?v=${VER_ACT5}`),
+  boss_archbishop:  () => import(`./monsters/boss_archbishop.js?v=${VER_ACT5}`)
 };
 
 const moduleCache = new Map();
