@@ -1,4 +1,4 @@
-// Реестр переработанных высокодетализированных векторных ригов.
+// Реестр переработанных высокодетализированных векторных ригов (ВСЕ 29/29 ВРАГОВ!).
 // Каждый монстр хранится в отдельном файле и подгружается лениво (import()),
 // а в памяти держится только ОДИН текущий противник!
 
@@ -7,6 +7,7 @@ const VER_ACT2 = "15";
 const VER_ACT3 = "16";
 const VER_ACT4 = "17";
 const VER_ACT5 = "18";
+const VER_ACT6 = "19";
 
 const MODULAR_MONSTERS = {
   // Акт I — Осаждённые Погреба
@@ -38,7 +39,12 @@ const MODULAR_MONSTERS = {
   crystal_harpy:    () => import(`./monsters/crystal_harpy.js?v=${VER_ACT5}`),
   mirror_acolyte:   () => import(`./monsters/mirror_acolyte.js?v=${VER_ACT5}`),
   frost_inquisitor: () => import(`./monsters/frost_inquisitor.js?v=${VER_ACT5}`),
-  boss_archbishop:  () => import(`./monsters/boss_archbishop.js?v=${VER_ACT5}`)
+  boss_archbishop:  () => import(`./monsters/boss_archbishop.js?v=${VER_ACT5}`),
+  // Акт VI — За Ширмой Мастера
+  eye:              () => import(`./monsters/eye.js?v=${VER_ACT6}`),
+  wraith:           () => import(`./monsters/wraith.js?v=${VER_ACT6}`),
+  boss_mage:        () => import(`./monsters/boss_mage.js?v=${VER_ACT6}`),
+  boss_architect:   () => import(`./monsters/boss_architect.js?v=${VER_ACT6}`)
 };
 
 const moduleCache = new Map();
