@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=19";
+import { MonolithicStage2D } from "./stage2d.js?v=20";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -397,6 +397,7 @@ function normalizeRun(raw) {
 let run = normalizeRun(storage.loadRunLocal());
 let screenMode = "hub"; // "hub" | "run"
 let hubTab = "build";   // "build" | "altar" | "classes" | "seals"
+let tavernView = "interior"; // "interior" | "exterior"
 let selectedHandIdx = -1;
 let watchdogTimer = null;
 let toastTimer = null;
@@ -450,6 +451,17 @@ const ui = {
   hubList: document.getElementById("hub-list"),
   hubContinueBtn: document.getElementById("hub-continue-btn"),
   hubStartBtn: document.getElementById("hub-start-btn"),
+
+  tavernTopBar: document.getElementById("tavern-top-bar"),
+  tavernBackBtn: document.getElementById("tavern-back-btn"),
+  tavernViewIntBtn: document.getElementById("tavern-view-int"),
+  tavernViewExtBtn: document.getElementById("tavern-view-ext"),
+  tavernLvlBadge: document.getElementById("tavern-lvl-badge"),
+  tavernPanel: document.getElementById("tavern-panel"),
+  tavernTitle: document.getElementById("tavern-title"),
+  tavernDesc: document.getElementById("tavern-desc"),
+  tavernUpgradeBtn: document.getElementById("tavern-upgrade-btn"),
+  tavernHeroStrip: document.getElementById("tavern-hero-strip"),
 
   battlePanel: document.getElementById("battle-panel"),
   rollPhaseBox: document.getElementById("roll-phase-box"),
@@ -582,7 +594,10 @@ function enterHub(reason = "boot") {
   stage2d.setHubMode(meta.buildings);
   audio.setMusicTheme("hub");
 
+  ui.arenaRoot.classList.remove("tavern-mode");
   ui.arenaRoot.classList.add("hub-mode");
+  ui.tavernTopBar.style.display = "none";
+  ui.tavernPanel.style.display = "none";
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
@@ -655,7 +670,10 @@ function renderHub() {
             <div class="hc-title" style="color:${b.accent}">${b.name} <span>ур. ${lvl}/${b.maxLvl}</span></div>
             <div class="hc-desc">${descText}</div>
           </div>
-          <button class="build-btn" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costStr}</button>
+          <div class="hc-actions">
+            ${b.id === "tavern" ? `<button class="enter-bldg-btn" data-enter-bldg="tavern">Войти</button>` : ""}
+            <button class="build-btn" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costStr}</button>
+          </div>
         </div>
       `;
     }).join("");
@@ -739,6 +757,13 @@ function renderHub() {
 }
 
 ui.hubList.addEventListener("click", (e) => {
+  // 0. Вход внутрь здания (Таверна)
+  const enterBtn = e.target.closest("button[data-enter-bldg]");
+  if (enterBtn) {
+    if (enterBtn.dataset.enterBldg === "tavern") enterTavern("interior");
+    return;
+  }
+
   // 1. Постройка здания
   const buildBtn = e.target.closest("button[data-build]");
   if (buildBtn && !buildBtn.disabled) {
@@ -819,6 +844,164 @@ ui.hubList.addEventListener("click", (e) => {
     }
     storage.saveMeta(meta);
     renderHub();
+  }
+});
+
+
+// =========================================================================
+// 6B. ТАВЕРНА «ПОСЛЕДНЯЯ ГРАНЬ» — ВХОД ВНУТРЬ / ФАСАД / ПРОКАЧКА / ГЕРОИ
+// =========================================================================
+const TAVERN_TIER_NAMES = [
+  "Заброшенные руины",
+  "Починенная крыша",
+  "Фахверковый зал",
+  "Золотая вывеска",
+  "Зал Героев"
+];
+
+function getTavernHeroState() {
+  const unlockedClasses = {};
+  CLASSES.forEach((c) => {
+    unlockedClasses[c.id] = isClassUnlocked(c, meta);
+  });
+  return {
+    unlockedClasses,
+    selectedClass: meta.selectedClass || "wanderer"
+  };
+}
+
+function enterTavern(view = "interior") {
+  audio.unlock();
+  audio.haptic("light");
+  screenMode = "tavern";
+  tavernView = view === "exterior" ? "exterior" : "interior";
+
+  ui.choiceModal.classList.remove("open");
+  arena.setVisible(false);
+  ui.arenaRoot.classList.remove("hub-mode");
+  ui.arenaRoot.classList.add("tavern-mode");
+  ui.hubHudRow.style.display = "flex";
+  ui.runHudRow.style.display = "none";
+  ui.enemyOverlay.style.display = "none";
+  ui.runRelicsStrip.style.display = "none";
+  ui.swipeHint.style.display = "none";
+  ui.hubPanel.style.display = "none";
+  ui.battlePanel.style.display = "none";
+  ui.tavernTopBar.style.display = "flex";
+  ui.tavernPanel.style.display = "flex";
+
+  stage2d.setTavernMode(tavernView, meta.buildings.tavern || 0, getTavernHeroState());
+  requestAnimationFrame(() => stage2d.resize());
+  renderTavern();
+}
+
+function renderTavern() {
+  renderTopAudioButtons();
+  ui.hubStoneVal.textContent = String(meta.stone || 0);
+  ui.hubShardsVal.textContent = String(meta.shards || 0);
+
+  const b = BUILDING_BY_ID.tavern;
+  const lvl = meta.buildings.tavern || 0;
+  const maxed = lvl >= b.maxLvl;
+  const cost = maxed ? null : b.costs[lvl];
+  const canBuy = !maxed && (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
+
+  ui.tavernViewIntBtn.classList.toggle("active", tavernView === "interior");
+  ui.tavernViewExtBtn.classList.toggle("active", tavernView === "exterior");
+  ui.tavernLvlBadge.textContent = `Ур. ${lvl}/${b.maxLvl}`;
+
+  ui.tavernTitle.textContent = `${TAVERN_TIER_NAMES[lvl] || b.name}`;
+  ui.tavernDesc.textContent = maxed
+    ? "Зал Героев завершён: +8 Макс. ХП, +80 стартового золота и +2 Щита на 1-м ходу!"
+    : b.tierDescs[lvl];
+
+  if (maxed) {
+    ui.tavernUpgradeBtn.textContent = "МАКС";
+    ui.tavernUpgradeBtn.disabled = true;
+  } else {
+    const parts = [];
+    if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
+    if (cost.shards > 0) parts.push(`${cost.shards}✦`);
+    ui.tavernUpgradeBtn.textContent = `▲ ${parts.join(" ")}`;
+    ui.tavernUpgradeBtn.disabled = !canBuy;
+  }
+
+  // Быстрый выбор открытых героев прямо в Таверне
+  ui.tavernHeroStrip.innerHTML = CLASSES.map((c) => {
+    const unlocked = isClassUnlocked(c, meta);
+    const active = meta.selectedClass === c.id;
+    return `
+      <button class="tv-hero-btn${active ? " active" : ""}" data-tv-cls="${c.id}" ${unlocked ? "" : "disabled"}>
+        <span class="dot" style="background:${c.accent}"></span>${c.name}${unlocked ? "" : " 🔒"}
+      </button>
+    `;
+  }).join("");
+
+  stage2d.setTavernMode(tavernView, lvl, getTavernHeroState());
+}
+
+ui.tavernBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  enterHub("tavern_back");
+});
+
+ui.tavernViewIntBtn.addEventListener("click", () => {
+  if (tavernView === "interior") return;
+  audio.unlock();
+  audio.haptic("light");
+  tavernView = "interior";
+  renderTavern();
+});
+
+ui.tavernViewExtBtn.addEventListener("click", () => {
+  if (tavernView === "exterior") return;
+  audio.unlock();
+  audio.haptic("light");
+  tavernView = "exterior";
+  renderTavern();
+});
+
+ui.tavernUpgradeBtn.addEventListener("click", () => {
+  audio.unlock();
+  const b = BUILDING_BY_ID.tavern;
+  const lvl = meta.buildings.tavern || 0;
+  if (lvl >= b.maxLvl) return;
+  const cost = b.costs[lvl];
+  if ((meta.stone || 0) < cost.stone || (meta.shards || 0) < cost.shards) return;
+
+  meta.stone -= cost.stone;
+  meta.shards -= cost.shards;
+  meta.buildings.tavern = lvl + 1;
+  storage.saveMeta(meta);
+
+  audio.playBuild();
+  stage2d.triggerBuildSparkle();
+  checkBuildAndRunAchievements();
+  if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
+  renderTavern();
+});
+
+ui.tavernHeroStrip.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-tv-cls]");
+  if (!btn || btn.disabled) return;
+  audio.unlock();
+  audio.haptic("light");
+  meta.selectedClass = btn.dataset.tvCls;
+  storage.saveMeta(meta);
+  const cls = CLASS_BY_ID[meta.selectedClass];
+  if (cls) showToast(`Выбран герой: ${cls.name}`);
+  renderTavern();
+});
+
+// Тап прямо по Таверне на изометрической карте Заставы открывает её!
+ui.stage2dCanvas.addEventListener("click", (e) => {
+  if (screenMode !== "hub") return;
+  const rect = ui.stage2dCanvas.getBoundingClientRect();
+  const lx = e.clientX - rect.left;
+  const ly = e.clientY - rect.top;
+  if (stage2d.hitTestHubTavern(lx, ly)) {
+    enterTavern("interior");
   }
 });
 
@@ -938,7 +1121,9 @@ function resumeSavedRun() {
 
 function enterRunScreen() {
   screenMode = "run";
-  ui.arenaRoot.classList.remove("hub-mode");
+  ui.arenaRoot.classList.remove("hub-mode", "tavern-mode");
+  ui.tavernTopBar.style.display = "none";
+  ui.tavernPanel.style.display = "none";
   ui.hubHudRow.style.display = "none";
   ui.runHudRow.style.display = "flex";
   ui.enemyOverlay.style.display = "block";
