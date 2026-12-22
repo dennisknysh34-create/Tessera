@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=21";
+import { MonolithicStage2D } from "./stage2d.js?v=22";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -472,6 +472,15 @@ const ui = {
   forgeUpgradeBtn: document.getElementById("forge-upgrade-btn"),
   forgeMatStrip: document.getElementById("forge-mat-strip"),
 
+  guildTopBar: document.getElementById("guild-top-bar"),
+  guildBackBtn: document.getElementById("guild-back-btn"),
+  guildLvlBadge: document.getElementById("guild-lvl-badge"),
+  guildPanel: document.getElementById("guild-panel"),
+  guildTitle: document.getElementById("guild-title"),
+  guildDesc: document.getElementById("guild-desc"),
+  guildUpgradeBtn: document.getElementById("guild-upgrade-btn"),
+  guildPerkStrip: document.getElementById("guild-perk-strip"),
+
   battlePanel: document.getElementById("battle-panel"),
   rollPhaseBox: document.getElementById("roll-phase-box"),
   rollBtn: document.getElementById("roll-btn"),
@@ -609,6 +618,8 @@ function enterHub(reason = "boot") {
   ui.tavernPanel.style.display = "none";
   ui.forgeTopBar.style.display = "none";
   ui.forgePanel.style.display = "none";
+  ui.guildTopBar.style.display = "none";
+  ui.guildPanel.style.display = "none";
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
@@ -682,7 +693,7 @@ function renderHub() {
             <div class="hc-desc">${descText}</div>
           </div>
           <div class="hc-actions">
-            ${(b.id === "tavern" || b.id === "forge") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
+            ${(b.id === "tavern" || b.id === "forge" || b.id === "guild") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
             <button class="build-btn" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costStr}</button>
           </div>
         </div>
@@ -773,6 +784,7 @@ ui.hubList.addEventListener("click", (e) => {
   if (enterBtn) {
     if (enterBtn.dataset.enterBldg === "tavern") enterTavern("interior");
     else if (enterBtn.dataset.enterBldg === "forge") enterForge();
+    else if (enterBtn.dataset.enterBldg === "guild") enterGuild();
     return;
   }
 
@@ -901,6 +913,8 @@ function enterTavern(view = "interior") {
   ui.battlePanel.style.display = "none";
   ui.forgeTopBar.style.display = "none";
   ui.forgePanel.style.display = "none";
+  ui.guildTopBar.style.display = "none";
+  ui.guildPanel.style.display = "none";
   ui.tavernTopBar.style.display = "flex";
   ui.tavernPanel.style.display = "flex";
 
@@ -1049,6 +1063,8 @@ function enterForge() {
   ui.battlePanel.style.display = "none";
   ui.tavernTopBar.style.display = "none";
   ui.tavernPanel.style.display = "none";
+  ui.guildTopBar.style.display = "none";
+  ui.guildPanel.style.display = "none";
   ui.forgeTopBar.style.display = "flex";
   ui.forgePanel.style.display = "flex";
 
@@ -1123,6 +1139,114 @@ ui.forgeUpgradeBtn.addEventListener("click", () => {
   checkBuildAndRunAchievements();
   if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
   renderForge();
+});
+
+
+// =========================================================================
+// 6D. ГИЛЬДИЯ АВАНТЮРИСТОВ — РОТОНДА ИСПЫТАНИЙ v3.0 / ПРОКАЧКА / ПЕРКИ
+// =========================================================================
+const GUILD_TIER_NAMES = [
+  "Руины ристалища",
+  "Первый стяг",
+  "Каменная аркада",
+  "Зал Трофеев",
+  "Ротонда Испытаний"
+];
+
+function enterGuild() {
+  audio.unlock();
+  audio.haptic("light");
+  screenMode = "guild";
+
+  ui.choiceModal.classList.remove("open");
+  arena.setVisible(false);
+  ui.arenaRoot.classList.remove("hub-mode");
+  ui.arenaRoot.classList.add("tavern-mode");
+  ui.hubHudRow.style.display = "flex";
+  ui.runHudRow.style.display = "none";
+  ui.enemyOverlay.style.display = "none";
+  ui.runRelicsStrip.style.display = "none";
+  ui.swipeHint.style.display = "none";
+  ui.hubPanel.style.display = "none";
+  ui.battlePanel.style.display = "none";
+  ui.tavernTopBar.style.display = "none";
+  ui.tavernPanel.style.display = "none";
+  ui.forgeTopBar.style.display = "none";
+  ui.forgePanel.style.display = "none";
+  ui.guildTopBar.style.display = "flex";
+  ui.guildPanel.style.display = "flex";
+
+  stage2d.setGuildMode(meta.buildings.guild || 0);
+  requestAnimationFrame(() => stage2d.resize());
+  renderGuild();
+}
+
+function renderGuild() {
+  renderTopAudioButtons();
+  ui.hubStoneVal.textContent = String(meta.stone || 0);
+  ui.hubShardsVal.textContent = String(meta.shards || 0);
+
+  const b = BUILDING_BY_ID.guild;
+  const lvl = meta.buildings.guild || 0;
+  const maxed = lvl >= b.maxLvl;
+  const cost = maxed ? null : b.costs[lvl];
+  const canBuy = !maxed && (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
+
+  ui.guildLvlBadge.textContent = `Ур. ${lvl}/${b.maxLvl}`;
+  ui.guildTitle.textContent = GUILD_TIER_NAMES[lvl] || b.name;
+  ui.guildDesc.textContent = maxed
+    ? "Ротонда завершена: открыты Кузнец, Шулер, Страж и Печати Испытаний, +1 реролл, +1 реликвия, +20% 🪨 и +20% ✦!"
+    : b.tierDescs[lvl];
+
+  if (maxed) {
+    ui.guildUpgradeBtn.textContent = "МАКС";
+    ui.guildUpgradeBtn.disabled = true;
+  } else {
+    const parts = [];
+    if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
+    if (cost.shards > 0) parts.push(`${cost.shards}✦`);
+    ui.guildUpgradeBtn.textContent = `▲ ${parts.join(" ")}`;
+    ui.guildUpgradeBtn.disabled = !canBuy;
+  }
+
+  const perks = [
+    { req: 1, col: "#fb923c", label: "Кузнец • +1 реролл наград" },
+    { req: 2, col: "#facc15", label: "Шулер • +20% 🪨 камня" },
+    { req: 3, col: "#60a5fa", label: "Страж • 1 стартовая реликвия" },
+    { req: 4, col: "#e879f9", label: "Печати Испытаний • +20% ✦ осколков" }
+  ];
+  ui.guildPerkStrip.innerHTML = perks.map((pk) => {
+    const on = lvl >= pk.req;
+    return `<div class="gl-perk-pill${on ? " on" : ""}"><span class="dot" style="background:${on ? pk.col : "#64748b"}"></span>${pk.label}${on ? "" : ` (Ур. ${pk.req})`}</div>`;
+  }).join("");
+
+  stage2d.setGuildMode(lvl);
+}
+
+ui.guildBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  enterHub("guild_back");
+});
+
+ui.guildUpgradeBtn.addEventListener("click", () => {
+  audio.unlock();
+  const b = BUILDING_BY_ID.guild;
+  const lvl = meta.buildings.guild || 0;
+  if (lvl >= b.maxLvl) return;
+  const cost = b.costs[lvl];
+  if ((meta.stone || 0) < cost.stone || (meta.shards || 0) < cost.shards) return;
+
+  meta.stone -= cost.stone;
+  meta.shards -= cost.shards;
+  meta.buildings.guild = lvl + 1;
+  storage.saveMeta(meta);
+
+  audio.playBuild();
+  stage2d.triggerBuildSparkle();
+  checkBuildAndRunAchievements();
+  if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
+  renderGuild();
 });
 
 // =========================================================================
@@ -1246,6 +1370,8 @@ function enterRunScreen() {
   ui.tavernPanel.style.display = "none";
   ui.forgeTopBar.style.display = "none";
   ui.forgePanel.style.display = "none";
+  ui.guildTopBar.style.display = "none";
+  ui.guildPanel.style.display = "none";
   ui.hubHudRow.style.display = "none";
   ui.runHudRow.style.display = "flex";
   ui.enemyOverlay.style.display = "block";
