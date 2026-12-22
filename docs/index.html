@@ -54,6 +54,132 @@
       min-height: 218px;
       max-height: 300px;
     }
+    .arena-root.tavern-mode {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    .tavern-top-bar {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: calc(44px + env(safe-area-inset-top, 0px));
+      z-index: 6;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .tavern-top-bar > * { pointer-events: auto; }
+    .tv-back-btn, .tv-seg-btn {
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(243, 205, 102, 0.42);
+      background: rgba(14, 11, 20, 0.84);
+      color: #f4e8ce;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tv-seg {
+      display: inline-flex;
+      gap: 4px;
+      background: rgba(10, 8, 15, 0.78);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid rgba(243, 205, 102, 0.25);
+    }
+    .tv-seg-btn {
+      border-color: transparent;
+      background: transparent;
+      color: #b8ac96;
+      padding: 4px 9px;
+    }
+    .tv-seg-btn.active {
+      border-color: #f3cd66;
+      background: rgba(243, 205, 102, 0.18);
+      color: #fff6db;
+    }
+    .tv-lvl-pill {
+      padding: 5px 9px;
+      border-radius: 9px;
+      border: 1px solid rgba(243, 205, 102, 0.35);
+      background: rgba(14, 11, 20, 0.84);
+      color: #fde68a;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .hc-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .enter-bldg-btn {
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(243, 205, 102, 0.65);
+      background: rgba(243, 205, 102, 0.16);
+      color: #fff3d1;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tavern-panel {
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      background: #0c0a12;
+      border-top: 1px solid rgba(243, 205, 102, 0.22);
+      padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+      flex-shrink: 0;
+    }
+    .tv-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .tv-info { flex: 1; min-width: 0; }
+    .tv-title {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f5c556;
+    }
+    .tv-desc {
+      font-size: 10.5px;
+      color: #c4b8a1;
+      line-height: 1.25;
+      margin-top: 2px;
+    }
+    .tv-hero-strip {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      padding-bottom: 1px;
+    }
+    .tv-hero-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: #d9ccb4;
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .tv-hero-btn.active {
+      border-color: #f3cd66;
+      background: rgba(243, 205, 102, 0.16);
+      color: #fff6dc;
+    }
+    .tv-hero-btn:disabled { opacity: 0.42; cursor: default; }
     #stage2d-canvas {
       position: absolute;
       inset: 0;
@@ -1046,6 +1172,15 @@
         </div>
       </div>
 
+      <div class="tavern-top-bar" id="tavern-top-bar">
+        <button class="tv-back-btn" id="tavern-back-btn">← Застава</button>
+        <div class="tv-seg">
+          <button class="tv-seg-btn active" id="tavern-view-int">🍺 Зал</button>
+          <button class="tv-seg-btn" id="tavern-view-ext">🏠 Фасад</button>
+        </div>
+        <div class="tv-lvl-pill" id="tavern-lvl-badge">Ур. 0/4</div>
+      </div>
+
       <div class="relics-strip" id="run-relics-strip"></div>
 
       <div class="enemy-overlay" id="enemy-overlay">
@@ -1092,6 +1227,18 @@
         <button class="sec-btn" id="hub-continue-btn" style="display:none;">▶ Продолжить</button>
         <button class="roll-btn" id="hub-start-btn">⚔ В СПУСК</button>
       </div>
+    </div>
+
+    <!-- ПАНЕЛЬ ТАВЕРНЫ (ВХОД ВНУТРЬ / ПРОКАЧКА / ГЕРОИ) -->
+    <div class="tavern-panel" id="tavern-panel">
+      <div class="tv-row">
+        <div class="tv-info">
+          <div class="tv-title" id="tavern-title">Таверна «Последняя Грань»</div>
+          <div class="tv-desc" id="tavern-desc">...</div>
+        </div>
+        <button class="build-btn" id="tavern-upgrade-btn">▲</button>
+      </div>
+      <div class="tv-hero-strip" id="tavern-hero-strip"></div>
     </div>
 
     <!-- БОЕВАЯ ПАНЕЛЬ -->
@@ -1147,7 +1294,7 @@
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
       <div class="modal-tag">ПРАВИЛА</div>
-      <div class="modal-title">TESSERA v6.7</div>
+      <div class="modal-title">TESSERA v6.8</div>
       <div class="help-list">
         <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
         <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
@@ -1168,6 +1315,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=19"></script>
+  <script type="module" src="./js/game.js?v=20"></script>
 </body>
 </html>
