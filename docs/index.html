@@ -2,1172 +2,870 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Tessera</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Миры Безумия</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@500;600;700&display=swap" rel="stylesheet" />
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
-      }
-    }
-  </script>
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      -webkit-tap-highlight-color: transparent;
-      user-select: none;
-    }
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #09070c;
-      color: #ede2cc;
-      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    }
-    .app {
-      display: flex;
-      flex-direction: column;
-      width: 100%;
-      height: 100dvh;
-    }
-
-    /* МОНОЛИТНАЯ АРЕНА / ИЗОМЕТРИЧЕСКАЯ ЗАСТАВА */
-    .arena-root {
-      position: relative;
-      flex: 1;
-      min-height: 0;
-      width: 100%;
-      overflow: hidden;
-      background: #09070c;
-    }
-    .arena-root.hub-mode {
-      flex: 0 0 42dvh;
-      min-height: 218px;
-      max-height: 300px;
-    }
-    #stage2d-canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-      z-index: 1;
-    }
-
-    /* ПРОЗРАЧНЫЙ 3D-СЛОЙ КУБИКОВ НА КАМЕННОМ ПОЛУ (НАЧИНАЕТСЯ ПОСЛЕ ПОЛОСЫ АТАК) */
-    #canvas-wrap {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: 50%;
-      bottom: 0;
-      z-index: 2;
-      touch-action: none;
-    }
-    #canvas-wrap canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-      touch-action: none;
-    }
-    #labels-layer {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: 50%;
-      bottom: 0;
-      z-index: 3;
-      pointer-events: none;
-      overflow: hidden;
-    }
-    .die-badge {
-      position: absolute;
-      transform: translate(-50%, -50%);
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(10, 8, 14, 0.88);
-      border: 1px solid rgba(212, 175, 55, 0.55);
-      color: #f7e4b2;
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 12px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 2px;
-    }
-    .die-badge.rune { border-color: #38bdf8; color: #e0f2fe; }
-    .die-badge.crit { border-color: #fde047; color: #fff6c9; }
-    .die-badge.fumble { border-color: #f87171; color: #fca5a5; }
-    .die-badge.selected {
-      border: 2px solid #fde047;
-      background: rgba(54, 36, 10, 0.96);
-      color: #fff8d6;
-      box-shadow: 0 0 14px rgba(253, 224, 71, 0.9);
-      transform: translate(-50%, -50%) scale(1.18);
-      z-index: 4;
-    }
-    .rune-tag { color: #38bdf8; font-size: 10px; }
-
-    /* ВЕРХНИЙ HUD */
-    .top-hud-bar {
-      position: absolute;
-      top: 6px;
-      left: 8px;
-      right: 8px;
-      z-index: 7;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 5px;
-      pointer-events: none;
-    }
-    .hud-left, .hud-right {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex-wrap: wrap;
-      pointer-events: auto;
-    }
-    .pill {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      padding: 3px 7px;
-      border-radius: 7px;
-      background: rgba(8, 6, 12, 0.85);
-      border: 1px solid rgba(196, 154, 72, 0.42);
-      font-size: 11px;
-      font-weight: 700;
-      color: #f3d27a;
-      white-space: nowrap;
-    }
-    .pill.hp { border-color: rgba(239, 68, 68, 0.58); color: #fecaca; }
-    .pill.shield { display: none; border-color: rgba(56, 189, 248, 0.65); color: #bae6fd; }
-    .pill.focus { border-color: rgba(125, 211, 252, 0.6); color: #e0f2fe; }
-    .pill.shards { border-color: rgba(192, 132, 252, 0.55); color: #e9d5ff; }
-    .pill.act { border-color: rgba(255, 255, 255, 0.16); color: #d8ccb8; font-size: 10px; }
-    .icon-btn {
-      width: 26px;
-      height: 26px;
-      border-radius: 7px;
-      border: 1px solid rgba(196, 154, 72, 0.35);
-      background: rgba(8, 6, 12, 0.85);
-      color: #e6dac3;
-      font-size: 11px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-    .icon-btn:active { transform: scale(0.92); }
-
-    .relics-strip {
-      position: absolute;
-      top: 37px;
-      left: 8px;
-      z-index: 6;
-      display: none;
-      gap: 4px;
-    }
-    .relic-dot {
-      width: 21px;
-      height: 21px;
-      border-radius: 6px;
-      border: 1px solid;
-      background: rgba(8, 6, 12, 0.84);
-      font-size: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-
-    /* ОВЕРЛЕЙ ВРАГА: ИМЯ СВЕРХУ + ПОСТОЯННЫЕ СЛОТЫ ПО БОКАМ + ЕЖЕХОДНЫЕ АТАКИ У НОГ */
-    .enemy-overlay {
-      position: absolute;
-      inset: 0;
-      z-index: 6;
-      display: none;
-      pointer-events: none;
-    }
-    .enemy-title-box {
-      position: absolute;
-      top: 36px;
-      left: 74px;
-      right: 74px;
-      text-align: center;
-      text-shadow: 0 2px 6px #000;
-    }
-    .enemy-name {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 12.5px;
-      font-weight: 700;
-      color: #fff3d6;
-      background: rgba(8, 6, 12, 0.62);
-      border: 1px solid rgba(212, 175, 55, 0.28);
-      border-radius: 999px;
-      padding: 2px 10px;
-      display: inline-block;
-    }
-    .enemy-trait {
-      display: none;
-      font-size: 9px;
-      color: #fca5a5;
-      margin-top: 2px;
-      background: rgba(16, 6, 8, 0.78);
-      border-radius: 6px;
-      padding: 1px 6px;
-    }
-
-    /* БОКОВЫЕ КОЛОНКИ ПОСТОЯННЫХ СЛОТОВ ЖИЗНИ */
-    .slots-col {
-      position: absolute;
-      top: 62px;
-      width: 68px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      pointer-events: auto;
-    }
-    .slots-col.left { left: 6px; }
-    .slots-col.right { right: 6px; }
-    .slot-tile {
-      width: 100%;
-      padding: 4px 4px;
-      border-radius: 8px;
-      border: 1.5px solid rgba(212, 175, 55, 0.52);
-      background: rgba(12, 9, 18, 0.88);
-      color: #f6e7c2;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1px;
-      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.72);
-      cursor: pointer;
-      transition: transform 0.1s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-    }
-    .slot-tile:active:not(:disabled) { transform: scale(0.93); }
-    .slot-tile.armored { border-color: #93c5fd; }
-    .slot-tile.valid {
-      border-color: #4ade80;
-      box-shadow: 0 0 13px rgba(74, 222, 128, 0.78);
-      transform: translateY(-1px);
-    }
-    .slot-tile.done {
-      opacity: 0.30;
-      border-color: rgba(110, 231, 183, 0.45);
-      background: rgba(10, 24, 18, 0.6);
-      cursor: default;
-    }
-    .s-cond {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 13px;
-      font-weight: 700;
-      line-height: 1.05;
-    }
-    .s-arm { font-size: 9px; color: #93c5fd; letter-spacing: -1px; }
-
-    /* ЕЖЕХОДНЫЕ КРАСНЫЕ АТАКИ ВРАГА (ПОЛОСА У НОГ — НИКОГДА НЕ ПЕРЕКРЫВАЕТ МОНСТРА!) */
-    .enemy-attacks {
-      position: absolute;
-      top: 43%;
-      left: 8px;
-      right: 8px;
-      display: flex;
-      justify-content: center;
-      gap: 6px;
-      pointer-events: auto;
-    }
-    .atk-tile {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 9px;
-      border-radius: 8px;
-      border: 1.5px solid #ef4444;
-      background: linear-gradient(180deg, rgba(105, 16, 22, 0.94), rgba(36, 7, 10, 0.94));
-      color: #fee2e2;
-      font-size: 11.5px;
-      font-weight: 700;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.78);
-      cursor: pointer;
-      transition: transform 0.1s ease, border-color 0.14s ease, box-shadow 0.14s ease;
-    }
-    .atk-tile:active:not(:disabled) { transform: scale(0.94); }
-    .atk-tile.valid {
-      border-color: #fde047;
-      box-shadow: 0 0 14px rgba(253, 224, 71, 0.8);
-      transform: translateY(-2px);
-    }
-    .atk-tile.done {
-      opacity: 0.36;
-      border-color: rgba(110, 231, 183, 0.45);
-      background: rgba(12, 26, 20, 0.72);
-      color: #86efac;
-      cursor: default;
-    }
-    .atk-dmg { color: #fca5a5; }
-    .atk-cond {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 12.5px;
-      color: #fff3d6;
-    }
-
-    #swipe-hint {
-      position: absolute;
-      bottom: 7px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 6;
-      font-size: 10.5px;
-      color: rgba(240, 222, 184, 0.88);
-      background: rgba(8, 6, 12, 0.82);
-      padding: 4px 11px;
-      border-radius: 999px;
-      pointer-events: none;
-      white-space: nowrap;
-    }
-
-    #toast-box {
-      position: absolute;
-      bottom: 34px;
-      left: 50%;
-      transform: translate(-50%, 8px);
-      opacity: 0;
-      pointer-events: none;
-      z-index: 12;
-      background: rgba(14, 11, 22, 0.94);
-      border: 1px solid rgba(224, 180, 78, 0.55);
-      border-radius: 10px;
-      padding: 6px 12px;
-      font-size: 11px;
-      font-weight: 600;
-      color: #ffe69c;
-      text-align: center;
-      max-width: 90%;
-      transition: opacity 0.2s ease, transform 0.2s ease;
-    }
-    #toast-box.show { opacity: 1; transform: translate(-50%, 0); }
-
-    /* ТОСТ ОТКРЫТИЯ ДОСТИЖЕНИЯ */
-    #ach-banner {
-      position: fixed;
-      top: 42px;
-      left: 50%;
-      transform: translate(-50%, -18px);
-      opacity: 0;
-      pointer-events: none;
-      z-index: 70;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      width: 90%;
-      max-width: 330px;
-      padding: 8px 12px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #271b36, #130e1c);
-      border: 1px solid #facc15;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.85);
-      transition: opacity 0.25s ease, transform 0.25s ease;
-    }
-    #ach-banner.show { opacity: 1; transform: translate(-50%, 0); }
-    .ach-ic { font-size: 20px; flex-shrink: 0; }
-    .ach-txt { display: flex; flex-direction: column; gap: 1px; }
-    .ach-txt b { font-size: 11.5px; color: #fde047; }
-    .ach-txt span { font-size: 10px; color: #dfd4be; line-height: 1.2; }
-
-    /* ПАНЕЛЬ МАСТЕРА ПОДЗЕМЕЛИЙ */
-    .dm-bar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 5px 10px;
-      min-height: 44px;
-      background: linear-gradient(180deg, #16111d, #0e0b14);
-      border-top: 1px solid rgba(196, 154, 72, 0.30);
-      border-bottom: 1px solid rgba(196, 154, 72, 0.28);
-      cursor: pointer;
-      flex-shrink: 0;
-      z-index: 10;
-    }
-    .dm-bar.has-more { border-bottom-color: #f3cd66; }
-    .dm-bar.mood-boss { background: linear-gradient(180deg, #210e12, #14080a); border-bottom-color: rgba(248, 113, 113, 0.65); }
-    .dm-bar.mood-awe  { background: linear-gradient(180deg, #1a0f29, #10091a); border-bottom-color: rgba(192, 132, 252, 0.65); }
-    .dm-avatar {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      border: 1px solid rgba(196, 154, 72, 0.48);
-      background: #08060c;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .dm-content { flex: 1; min-width: 0; }
-    .dm-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .dm-title {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 8.5px;
-      font-weight: 700;
-      letter-spacing: 0.7px;
-      text-transform: uppercase;
-      color: #c7a968;
-    }
-    .dm-next-badge {
-      display: none;
-      align-items: center;
-      padding: 1px 6px;
-      border-radius: 4px;
-      background: rgba(243, 205, 102, 0.22);
-      border: 1px solid rgba(243, 205, 102, 0.68);
-      color: #ffe99e;
-      font-size: 9px;
-      font-weight: 700;
-    }
-    .dm-text {
-      font-size: 11px;
-      line-height: 1.24;
-      color: #f0e6d2;
-      margin-top: 1px;
-    }
-
-    /* ПАНЕЛЬ ЗАСТАВЫ (HUB) — 4 ВКЛАДКИ */
-    .hub-panel {
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      background: #0c0a12;
-      padding: 7px 10px calc(9px + env(safe-area-inset-bottom, 0px));
-      gap: 7px;
-    }
-    .hub-tabs {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 5px;
-      flex-shrink: 0;
-    }
-    .hub-tab {
-      padding: 7px 3px;
-      border-radius: 8px;
-      border: 1px solid rgba(196, 154, 72, 0.24);
-      background: rgba(255, 255, 255, 0.04);
-      color: #b8ac96;
-      font-size: 11px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .hub-tab.active {
-      border-color: #f3cd66;
-      background: rgba(243, 205, 102, 0.15);
-      color: #fff3d4;
-    }
-    .hub-list {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-    .hub-card {
-      width: 100%;
-      text-align: left;
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      padding: 8px 9px;
-      border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      background: rgba(255, 255, 255, 0.035);
-      color: #ede2cc;
-    }
-    .class-card { cursor: pointer; }
-    .class-card.selected {
-      border-color: #f3cd66;
-      background: rgba(243, 205, 102, 0.12);
-    }
-    .class-card.seal-on {
-      border-color: #ef4444;
-      background: rgba(220, 38, 38, 0.14);
-    }
-    .class-card:disabled { opacity: 0.45; cursor: default; }
-    .hc-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      border: 1px solid;
-      background: rgba(0, 0, 0, 0.35);
-      font-size: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .hc-info { flex: 1; min-width: 0; }
-    .hc-title { font-size: 12px; font-weight: 700; }
-    .hc-title span { font-size: 9.5px; color: #9c8f78; margin-left: 4px; }
-    .hc-desc { font-size: 10.5px; color: #b8ad9a; margin-top: 2px; line-height: 1.24; }
-    .build-btn {
-      padding: 7px 9px;
-      border-radius: 8px;
-      border: 1px solid #cfa045;
-      background: linear-gradient(180deg, #4b3515, #281a08);
-      color: #ffe8a3;
-      font-size: 11px;
-      font-weight: 700;
-      white-space: nowrap;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-    .build-btn.shard-btn {
-      border-color: #c084fc;
-      background: linear-gradient(180deg, #4c1d95, #2e1065);
-      color: #f3e8ff;
-    }
-    .build-btn:disabled { opacity: 0.34; cursor: default; }
-    .seal-check {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 4px 7px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.07);
-      flex-shrink: 0;
-    }
-    .seal-summary {
-      font-size: 11px;
-      color: #d4c8b2;
-      text-align: center;
-      padding: 4px 8px;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .seal-lock-box {
-      padding: 16px 12px;
-      border-radius: 12px;
-      border: 1px solid rgba(192, 132, 252, 0.35);
-      background: rgba(88, 28, 135, 0.14);
-      text-align: center;
-    }
-    .sl-title { font-family: "Cinzel", Georgia, serif; font-size: 14px; color: #e9d5ff; }
-    .sl-desc { font-size: 11.5px; color: #c7bcd6; margin-top: 6px; line-height: 1.38; }
-
-    /* АЛТАРЬ ГРАНЕЙ (ПЕРЕКЛЮЧАТЕЛИ A / B) */
-    .altar-card {
-      padding: 8px 9px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.035);
-      border: 1px solid rgba(192, 132, 252, 0.30);
-    }
-    .ac-head {
-      font-size: 11px;
-      font-weight: 700;
-      color: #d8b4fe;
-      margin-bottom: 6px;
-    }
-    .ac-head span { font-size: 9.5px; color: #9c8f78; font-weight: 500; margin-left: 4px; }
-    .ac-pair {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-    }
-    .altar-opt {
-      text-align: left;
-      padding: 6px 7px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(0, 0, 0, 0.25);
-      color: #b8ac96;
-      cursor: pointer;
-    }
-    .altar-opt.active {
-      border-color: #c084fc;
-      background: rgba(168, 85, 247, 0.20);
-      color: #faf5ff;
-    }
-    .ao-t { font-size: 10.5px; font-weight: 700; color: #f3e8ff; }
-    .ao-d { font-size: 9.5px; color: #c4b8ce; margin-top: 2px; line-height: 1.22; }
-
-    .hub-actions {
-      display: flex;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    /* ПАНЕЛЬ БОЯ */
-    .battle-panel {
-      display: none;
-      flex-direction: column;
-      background: #0a080f;
-      padding: 6px 10px calc(8px + env(safe-area-inset-bottom, 0px));
-      gap: 5px;
-      flex-shrink: 0;
-      z-index: 12;
-    }
-    .roll-phase-box, .solve-phase-box {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .pouch-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    .pouch-preview { display: flex; flex-wrap: wrap; gap: 4px; }
-    .p-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      font-size: 10.5px;
-      font-weight: 600;
-    }
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      display: inline-block;
-    }
-    .retreat-btn {
-      padding: 3px 8px;
-      border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(255, 255, 255, 0.05);
-      color: #b8ac96;
-      font-size: 10px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .hand-row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 5px;
-    }
-    .slot-tile.drag-hover,
-    .atk-tile.drag-hover,
-    .shield-btn.drag-hover {
-      border-color: #fff2a6 !important;
-      box-shadow: 0 0 18px rgba(253, 224, 71, 0.95) !important;
-      transform: scale(1.08) !important;
-    }
-    .drag-svg {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 55;
-      display: none;
-    }
-    .drag-ghost {
-      position: fixed;
-      left: 0;
-      top: 0;
-      transform: translate(-50%, -50%) scale(0.9);
-      opacity: 0;
-      pointer-events: none;
-      z-index: 60;
-      min-width: 54px;
-      padding: 5px 9px;
-      border-radius: 10px;
-      border: 2px solid #fde047;
-      background: rgba(24, 17, 34, 0.95);
-      color: #fff8d6;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85), 0 0 14px rgba(253, 224, 71, 0.55);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1px;
-      transition: opacity 0.08s ease, border-color 0.1s ease;
-    }
-    .drag-ghost.show { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
-    .drag-ghost.valid-drop {
-      border-color: #4ade80;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85), 0 0 18px rgba(74, 222, 128, 0.85);
-    }
-    .drag-ghost.invalid-drop {
-      border-color: #f87171;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85), 0 0 16px rgba(248, 113, 113, 0.78);
-    }
-    .dg-val {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 18px;
-      font-weight: 700;
-      line-height: 1.05;
-    }
-    .dg-sub {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      font-size: 9.5px;
-      color: #d6c8ad;
-    }
-
-    .hand-die {
-      touch-action: none;
-      min-width: 48px;
-      padding: 4px 7px;
-      border-radius: 8px;
-      border: 1.5px solid rgba(212, 175, 55, 0.38);
-      background: rgba(255, 255, 255, 0.05);
-      color: #fff3d6;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1px;
-      cursor: pointer;
-    }
-    .hand-die.in-rune {
-      border-color: rgba(56, 189, 248, 0.7);
-      background: rgba(14, 116, 144, 0.18);
-    }
-    .hand-die.forbidden {
-      border-color: #ef4444;
-      background: rgba(153, 27, 27, 0.32);
-    }
-    .hand-die.selected {
-      border-color: #fde047;
-      background: rgba(250, 204, 21, 0.20);
-      box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
-      transform: translateY(-2px);
-    }
-    .hand-die.used { opacity: 0.25; cursor: default; transform: none; }
-    .hd-val {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 16px;
-      font-weight: 700;
-      line-height: 1.05;
-    }
-    .hd-sub {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      font-size: 9px;
-      color: #c2b69e;
-    }
-
-    /* ОДНА СТРОКА НАВЫКОВ: +1, -1 + СПЕЦНАВЫКИ */
-    .skills-row {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 4px;
-    }
-    .skill-btn {
-      padding: 5px 2px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(255, 255, 255, 0.045);
-      color: #f3e8d2;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 1px;
-      cursor: pointer;
-    }
-    .skill-btn.base-sk { background: rgba(255, 255, 255, 0.075); }
-    .skill-btn:active:not(:disabled) { transform: scale(0.95); }
-    .skill-btn:disabled { opacity: 0.28; cursor: default; }
-    .sk-lbl { font-size: 10px; font-weight: 700; white-space: nowrap; }
-    .sk-cost { font-size: 9px; color: #bae6fd; font-weight: 700; }
-
-    .solve-actions {
-      display: grid;
-      grid-template-columns: 1fr 1.25fr;
-      gap: 6px;
-    }
-    .shield-btn {
-      padding: 8px 7px;
-      border-radius: 9px;
-      border: 1px solid rgba(56, 189, 248, 0.6);
-      background: linear-gradient(180deg, #164e63, #082f49);
-      color: #e0f2fe;
-      font-size: 11.5px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .shield-btn:disabled { opacity: 0.35; cursor: default; }
-    .end-turn-btn {
-      padding: 8px 7px;
-      border-radius: 9px;
-      border: 1px solid #4ade80;
-      background: linear-gradient(180deg, #14532d, #052e16);
-      color: #dcfce7;
-      font-size: 11.5px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .end-turn-btn.danger {
-      border-color: #f87171;
-      background: linear-gradient(180deg, #7f1d1d, #450a0a);
-      color: #fee2e2;
-    }
-
-    .roll-btn {
-      flex: 1;
-      width: 100%;
-      padding: 11px;
-      border-radius: 10px;
-      border: 1px solid #cfa045;
-      background: linear-gradient(180deg, #523814, #261808);
-      color: #ffe9a8;
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: 0.8px;
-      cursor: pointer;
-    }
-    .roll-btn:active:not(:disabled) { transform: scale(0.98); }
-    .roll-btn:disabled { opacity: 0.45; }
-    .sec-btn {
-      padding: 9px 11px;
-      border-radius: 10px;
-      border: 1px solid rgba(212, 175, 55, 0.38);
-      background: rgba(255, 255, 255, 0.06);
-      color: #f0e2c0;
-      font-size: 11.5px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-    }
-
-    /* МОДАЛКИ */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(5, 4, 8, 0.86);
-      backdrop-filter: blur(4px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 14px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease;
-      z-index: 50;
-    }
-    .modal-backdrop.open { opacity: 1; pointer-events: auto; }
-    .modal-box {
-      width: 100%;
-      max-width: 356px;
-      max-height: 86dvh;
-      overflow-y: auto;
-      background: linear-gradient(180deg, #1b1523, #0f0c15);
-      border: 1px solid rgba(196, 154, 72, 0.52);
-      border-radius: 14px;
-      padding: 15px 13px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88);
-    }
-    .modal-tag {
-      font-size: 9px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-      color: #d4a64a;
-      text-align: center;
-    }
-    .modal-title {
-      font-family: "Cinzel", Georgia, serif;
-      font-size: 16.5px;
-      color: #f5d47a;
-      text-align: center;
-      margin-top: 3px;
-    }
-    .modal-sub {
-      font-size: 11.5px;
-      color: #cfc3ae;
-      text-align: center;
-      margin-top: 5px;
-      line-height: 1.35;
-    }
-    .choice-list {
-      margin-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .modal-card {
-      width: 100%;
-      text-align: left;
-      padding: 10px 11px;
-      border-radius: 10px;
-      border: 1px solid rgba(212, 175, 55, 0.36);
-      background: rgba(255, 255, 255, 0.045);
-      color: #f5ead6;
-      cursor: pointer;
-    }
-    .modal-card:disabled { opacity: 0.35; cursor: default; }
-    .modal-card:active:not(:disabled) { transform: scale(0.98); background: rgba(243, 205, 102, 0.14); }
-    .mc-tag { font-size: 9px; font-weight: 700; letter-spacing: 0.7px; }
-    .mc-title { font-size: 13px; font-weight: 700; color: #fff4d6; margin-top: 1px; }
-    .mc-desc { font-size: 11px; color: #b8ac98; margin-top: 2px; line-height: 1.28; }
-    .choice-footer {
-      margin-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .camp-branch-box {
-      padding: 9px;
-      border-radius: 10px;
-      border: 1px solid rgba(251, 146, 60, 0.4);
-      background: rgba(255, 255, 255, 0.035);
-    }
-    .branch-grid {
-      margin-top: 6px;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 5px;
-    }
-    .branch-btn {
-      padding: 7px 4px;
-      border-radius: 8px;
-      border: 1px solid;
-      background: rgba(255, 255, 255, 0.05);
-      color: #f3e8d2;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 2px;
-      cursor: pointer;
-    }
-    .branch-btn:disabled { opacity: 0.32; cursor: default; }
-    .br-top { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; }
-    .br-fx { font-size: 9.5px; font-weight: 700; }
-
-    .summary-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
-    .sum-box {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      border-radius: 10px;
-      padding: 10px;
-      text-align: center;
-    }
-    .sum-lbl { font-size: 10px; color: #a89c86; text-transform: uppercase; }
-    .sum-val { font-family: "Cinzel", Georgia, serif; font-size: 18px; font-weight: 700; color: #f3d27a; margin-top: 4px; }
-
-    /* КОДЕКС 30 ДОСТИЖЕНИЙ */
-    .codex-list {
-      margin-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 55dvh;
-      overflow-y: auto;
-    }
-    .codex-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 7px 8px;
-      border-radius: 9px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.025);
-      opacity: 0.55;
-    }
-    .codex-row.done {
-      opacity: 1;
-      border-color: rgba(250, 204, 21, 0.42);
-      background: rgba(250, 204, 21, 0.08);
-    }
-    .cx-ic { font-size: 16px; width: 26px; text-align: center; flex-shrink: 0; }
-    .cx-info { flex: 1; min-width: 0; }
-    .cx-name { font-size: 11.5px; font-weight: 700; color: #fff3d6; }
-    .cx-name span { font-size: 9px; color: #9c8f78; margin-left: 4px; font-weight: 600; }
-    .cx-desc { font-size: 10px; color: #bdb19c; margin-top: 1px; line-height: 1.2; }
-    .cx-mark { font-size: 13px; font-weight: 700; color: #4ade80; flex-shrink: 0; }
-
-    .help-list {
-      margin-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font-size: 12px;
-      color: #d6cbb8;
-      line-height: 1.35;
-    }
-    .help-list b { color: #ffe388; }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Philosopher:wght@700&family=Rubik+Wet+Paint&display=swap" rel="stylesheet" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="/static/style.css?v=27" />
 </head>
 <body>
-  <div class="app">
-    <div class="arena-root hub-mode" id="arena-root">
-      <canvas id="stage2d-canvas"></canvas>
-      <div id="canvas-wrap"></div>
-      <div id="labels-layer"></div>
-
-      <div class="top-hud-bar">
-        <div class="hud-left" id="hub-hud-row">
-          <div class="pill">Застава</div>
-          <div class="pill">🪨 <span id="hub-stone-val">0</span></div>
-          <div class="pill shards">✦ <span id="hub-shards-val">0</span></div>
+  <!-- Фиксированный фон поля боя -->
+  <div id="board-bg" class="board-bg"></div>
+  <div id="fx-layer" class="fx-layer"></div>
+  <!-- Сцена анимаций розыгрыша и пошагового хода соперника -->
+  <div id="action-stage" class="action-stage hidden">
+    <div id="replay-bar" class="replay-bar hidden">
+      <div class="replay-bar-top">
+        <div class="replay-status">
+          <span class="replay-dot"></span>
+          <span id="replay-actor">Ход соперника</span>
         </div>
-
-        <div class="hud-left" id="run-hud-row" style="display:none;">
-          <div class="pill hp">❤️ <span id="run-hp-val">12/12</span></div>
-          <div class="pill shield" id="run-shield-pill">🛡 <span id="run-shield-val">0</span></div>
-          <div class="pill focus">✦ <span id="run-focus-val">1/6</span></div>
-          <div class="pill">🪙 <span id="run-gold-val">0</span></div>
-          <div class="pill act" id="run-act-badge">Акт 1 • 1/6</div>
-        </div>
-
-        <div class="hud-right">
-          <button class="icon-btn" id="ach-btn" title="Достижения">🏆</button>
-          <button class="icon-btn" id="music-btn" title="Музыка">🎵</button>
-          <button class="icon-btn" id="mute-btn" title="Звуки">🔊</button>
-          <button class="icon-btn" id="help-btn" title="Памятка">?</button>
-        </div>
+        <button id="btn-skip-replay" class="btn-skip-replay">Пропустить ⏩</button>
       </div>
-
-      <div class="relics-strip" id="run-relics-strip"></div>
-
-      <div class="enemy-overlay" id="enemy-overlay">
-        <div class="enemy-title-box">
-          <div class="enemy-name" id="enemy-name">Погребная крыса</div>
-          <div class="enemy-trait" id="enemy-trait"></div>
-        </div>
-        <div class="slots-col left" id="slots-left"></div>
-        <div class="slots-col right" id="slots-right"></div>
-        <div class="enemy-attacks" id="enemy-attacks"></div>
-      </div>
-
-      <div id="swipe-hint" style="display:none;">Свайпни по плитам перед врагом • Круг даёт +1 Фокус</div>
-      <div id="toast-box"></div>
-    </div>
-
-    <div class="dm-bar mood-narrative" id="dm-bar">
-      <div class="dm-avatar mood-narrative" id="dm-avatar">
-        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
-          <path d="M12 3C7.5 3 4.5 7 4 14l2.5 5h11L20 14C19.5 7 16.5 3 12 3z" fill="#21192e" stroke="#d4a64a" stroke-width="1.5"/>
-          <circle cx="9.2" cy="11.5" r="1.4" fill="#ffe37d"/>
-          <circle cx="14.8" cy="11.5" r="1.4" fill="#ffe37d"/>
-        </svg>
-      </div>
-      <div class="dm-content">
-        <div class="dm-head-row">
-          <div class="dm-title">Мастер Подземелий</div>
-          <div class="dm-next-badge" id="dm-next-badge">далее ▶</div>
-        </div>
-        <div class="dm-text" id="dm-text">...</div>
+      <div id="replay-counters" class="replay-counters">
+        <span class="rc-pill rc-mad" id="rc-mad-wrap">
+          <span class="rc-ico" data-icon="madness"></span>
+          <span>Урон:</span>
+          <strong id="rc-mad">0</strong>
+        </span>
+        <span class="rc-pill rc-inf" id="rc-inf-wrap">
+          <span class="rc-ico" data-icon="influence"></span>
+          <span>Влияние:</span>
+          <strong id="rc-inf">0</strong>
+        </span>
+        <span class="rc-pill rc-heal hidden" id="rc-heal-wrap">
+          <span class="rc-ico" data-icon="heal"></span>
+          <strong id="rc-heal">+0</strong>
+        </span>
       </div>
     </div>
+    <div id="stage-slot" class="stage-slot"></div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+  <div id="ach-toast-host" class="ach-toast-host" aria-live="polite"></div>
 
-    <!-- ХАБ: ЗАСТАВА / АЛТАРЬ / КЛАССЫ / ПЕЧАТИ -->
-    <div class="hub-panel" id="hub-panel">
-      <div class="hub-tabs">
-        <button class="hub-tab active" id="hub-tab-build">⚒ База</button>
-        <button class="hub-tab" id="hub-tab-altar">✦ Алтарь</button>
-        <button class="hub-tab" id="hub-tab-classes">⚔ Классы</button>
-        <button class="hub-tab" id="hub-tab-seals">🔥 Печати</button>
+  <div id="app">
+    <!-- ЭКРАН 1: СОВРЕМЕННОЕ ЛОББИ (ФИКСИРОВАННЫЙ TOPBAR + 4 ВКЛАДКИ + НИЖНИЙ ДОК) -->
+    <section id="lobby-view" class="view lobby-shell">
+      <!-- ВЕРХНЯЯ ПАНЕЛЬ: ПРОФИЛЬ TELEGRAM В УГЛУ + НАСТРОЙКИ -->
+      <header class="lobby-topbar">
+        <button id="btn-open-profile" class="profile-corner-btn" type="button" aria-label="Открыть профиль">
+          <div id="corner-avatar-ring" class="avatar-ring tier-default">
+            <img id="corner-avatar-img" class="avatar-img hidden" alt="" referrerpolicy="no-referrer" />
+            <span id="corner-avatar-fallback" class="avatar-initials">И</span>
+          </div>
+          <div class="profile-corner-meta">
+            <span id="player-name" class="profile-corner-name">Игрок</span>
+            <span id="player-title-badge" class="title-badge tier-none">Без титула</span>
+          </div>
+        </button>
+
+        <div class="topbar-actions">
+          <button id="btn-lobby-friends" class="icon-btn icon-btn-friends" title="Друзья" aria-label="Друзья">
+            <span class="btn-ico" data-icon="friends"></span>
+            <span id="lobby-friends-badge" class="topbar-count-badge hidden">0</span>
+          </button>
+          <button id="btn-lobby-settings" class="icon-btn" title="Настройки" aria-label="Настройки"></button>
+        </div>
+      </header>
+
+      <!-- КОНТЕЙНЕР ВКЛАДОК ЛОББИ -->
+      <main class="lobby-pages">
+        <!-- ВКЛАДКА 1: ИГРАТЬ (1 ЭКРАН БЕЗ СКРОЛЛА, ВОЗДУХ ПОД ФОН ПОЛЯ) -->
+        <div id="tab-play" class="lobby-page tab-play-page active">
+          <div class="play-hero">
+            <div class="hero-sigil" id="hero-sigil"><img src="/static/emblem.png?v=20" alt="Миры Безумия" /></div>
+            <h1 class="hero-title">Миры Безумия</h1>
+            <div class="hero-divider" aria-hidden="true"><span></span></div>
+          </div>
+
+          <div class="play-middle">
+            <!-- Мягкое приглашение в обучение для новичков (0 побед) -->
+            <div id="learn-nudge-card" class="nudge-card hidden">
+              <div class="nudge-main" id="btn-nudge-learn" role="button" tabindex="0">
+                <span class="nudge-ico" data-icon="learn"></span>
+                <div class="nudge-text">
+                  <div class="nudge-title">Впервые в Мирах Безумия?</div>
+                  <div class="nudge-sub">Разбери иконки карт и ход боя за 1 минуту →</div>
+                </div>
+              </div>
+              <button id="btn-dismiss-nudge" class="nudge-close" type="button" aria-label="Скрыть">✕</button>
+            </div>
+
+            <!-- Активные партии (показывается только если есть) -->
+            <div id="active-rooms-block" class="glass-panel active-rooms-compact hidden">
+              <div class="rooms-header-row">
+                <div class="section-label" style="margin-bottom:0;">Активные партии</div>
+                <button id="btn-clear-rooms" class="btn-clear-rooms" type="button">Очистить</button>
+              </div>
+              <div id="active-rooms-list" class="rooms-list"></div>
+            </div>
+          </div>
+
+          <!-- ЕДИНАЯ КОНСОЛЬ ЗАПУСКА ПАРТИИ -->
+          <div class="play-console">
+            <div class="mode-switch" id="play-mode-switch" role="tablist" aria-label="Режим игры">
+              <button class="mode-tab active" data-play-mode="solo" type="button">
+                <span class="btn-ico" data-icon="bot"></span>
+                <span>Против ИИ</span>
+              </button>
+              <button class="mode-tab" data-play-mode="pvp" type="button">
+                <span class="btn-ico" data-icon="swords"></span>
+                <span>Дуэль 1 на 1</span>
+              </button>
+            </div>
+
+            <!-- Режим: Против ИИ -->
+            <div id="mode-pane-solo" class="mode-pane">
+              <div id="bot-diff-bar" class="diff-bar" role="group" aria-label="Сложность ИИ">
+                <button class="diff-btn" data-bot-diff="easy" type="button">Новичок</button>
+                <button class="diff-btn active" data-bot-diff="normal" type="button">Обычный</button>
+                <button class="diff-btn" data-bot-diff="hard" type="button">Мастер</button>
+                <button class="diff-btn diff-btn-madness" data-bot-diff="madness" type="button"><span class="madness-lbl">Безумие</span><svg class="madness-drips" viewBox="0 0 80 12" preserveAspectRatio="none" aria-hidden="true"><path d="M8,0 C8,5 6.5,7 8,9.5 C9.5,7 9,5 9.5,0 Z M22,0 C22,3.5 20.8,5 22,6.5 C23.2,5 22.8,3.5 23.2,0 Z M39,0 C39,6 37.2,8.5 39,11.5 C40.8,8.5 40.2,6 40.8,0 Z M56,0 C56,4 54.8,5.8 56,7.5 C57.2,5.8 56.8,4 57.3,0 Z M69,0 C69,5.2 67.6,7.2 69,9.8 C70.4,7.2 69.9,5.2 70.4,0 Z" fill="currentColor"/></svg></button>
+              </div>
+              <div id="bot-diff-hint" class="diff-hint">Сбалансированный ИИ для комфортной партии</div>
+              <button id="btn-create-solo" class="btn btn-eldritch btn-play-primary" type="button">
+                <span class="btn-ico" data-icon="play"></span>
+                <span>В бой</span>
+              </button>
+            </div>
+
+            <!-- Режим: Дуэль 1 на 1 -->
+            <div id="mode-pane-pvp" class="mode-pane hidden">
+              <button id="btn-create-pvp" class="btn btn-crimson btn-play-primary" type="button">
+                <span class="btn-ico" data-icon="swords"></span>
+                <span>Создать дуэль 1 на 1</span>
+              </button>
+              <button id="btn-pvp-friends" class="btn btn-gold-outline pvp-friends-btn" type="button">
+                <span class="btn-ico" data-icon="friends"></span>
+                <span id="btn-pvp-friends-label">Вызвать друга</span>
+              </button>
+              <div class="pvp-join-divider"><span>или войти по коду</span></div>
+              <div class="join-row">
+                <input
+                  id="input-room-code"
+                  type="text"
+                  maxlength="8"
+                  placeholder="КОД КОМНАТЫ"
+                  autocomplete="off"
+                />
+                <button id="btn-join-room" class="btn btn-ghost" type="button">Войти</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ВКЛАДКА 2: ДОСТИЖЕНИЯ И ТИТУЛЫ (ОТДЕЛЬНЫЙ ПОЛНОЦЕННЫЙ ЭКРАН) -->
+        <div id="tab-achievements" class="lobby-page">
+          <div class="page-head">
+            <h2 id="ach-page-title">Достижения</h2>
+            <strong id="ach-summary-cnt" class="ach-summary-cnt">0 / 22</strong>
+          </div>
+
+          <div class="ach-hero-card">
+            <div class="ach-summary-row">
+              <span class="ach-summary-sub">Открываются против ИИ и в дуэлях 1 на 1</span>
+              <span id="ach-summary-pct" class="ach-summary-pct">0%</span>
+            </div>
+            <div class="ach-summary-track">
+              <div id="ach-summary-fill" class="ach-summary-fill" style="width: 0%"></div>
+            </div>
+            <div id="ach-title-showcase" class="ach-title-showcase">
+              <div class="ach-showcase-left">
+                <span class="ach-showcase-kicker">Активный титул</span>
+                <div id="ach-active-title-pill" class="title-badge tier-none">Не выбран</div>
+              </div>
+              <button id="btn-clear-title" class="ach-clear-title-btn hidden" type="button">Снять</button>
+            </div>
+          </div>
+
+          <div id="ach-tabs" class="gallery-tabs">
+            <button class="gal-tab active" data-ach-filter="all" type="button">Все (22)</button>
+            <button class="gal-tab" data-ach-filter="unlocked" type="button">Открытые (0)</button>
+            <button class="gal-tab" data-ach-filter="locked" type="button">Закрытые (22)</button>
+          </div>
+          <div id="achievements-list" class="ach-list"></div>
+        </div>
+
+        <!-- ВКЛАДКА 3: КОЛЛЕКЦИЯ (КАРТЫ + ПОЛЯ БОЯ) -->
+        <div id="tab-collection" class="lobby-page">
+          <div class="col-subtabs" id="col-subtabs" role="tablist">
+            <button class="col-subtab active" data-col-tab="cards" type="button">
+              <span class="btn-ico" data-icon="cards"></span>
+              <span id="col-cards-label">Карты (49)</span>
+            </button>
+            <button class="col-subtab" data-col-tab="boards" type="button">
+              <span class="btn-ico" data-icon="board"></span>
+              <span>Поле боя</span>
+            </button>
+          </div>
+
+          <div id="col-pane-cards" class="col-pane">
+            <div id="gallery-tabs" class="gallery-tabs"></div>
+            <p class="gallery-hint">Нажмите на карту, чтобы рассмотреть 3D-арт и все механики.</p>
+            <div id="gallery-grid" class="gallery-grid"></div>
+          </div>
+
+          <div id="col-pane-boards" class="col-pane hidden">
+            <p class="gallery-hint">Выберите оформление игрового стола — фон меняется сразу в лобби и в бою.</p>
+            <div id="collection-boards-grid" class="boards-grid"></div>
+          </div>
+        </div>
+
+        <!-- ВКЛАДКА 4: ОБУЧЕНИЕ И СПРАВОЧНИК МЕХАНИК -->
+        <div id="tab-learn" class="lobby-page">
+          <div class="page-head">
+            <h2>Обучение</h2>
+            <span id="learn-progress-lbl" class="page-head-sub">Курсы: 0 / 3</span>
+          </div>
+
+          <!-- 3 интерактивных курса с профессором Блэквудом -->
+          <div class="learn-lessons-grid">
+            <button class="lesson-card lesson-basic" id="lesson-card-1" data-lesson="1" type="button">
+              <div class="lesson-top">
+                <span class="lesson-kicker">Курс 1 · Базовый · 3 хода</span>
+                <span id="lesson-badge-1" class="lesson-pill-start">Начать</span>
+              </div>
+              <div class="lesson-title">Первый ритуал</div>
+              <div class="lesson-desc">Влияние, Урон, покупка с Рынка в Сброс, выбор «ИЛИ», Локации, комбо фракций и пробой Стража.</div>
+              <div class="lesson-reward-tag">Награда: ачивка «Первый ритуал»</div>
+            </button>
+
+            <button class="lesson-card lesson-adv" id="lesson-card-2" data-lesson="2" type="button">
+              <div class="lesson-top">
+                <span class="lesson-kicker">Курс 2 · Продвинутый · 3 хода</span>
+                <span id="lesson-badge-2" class="lesson-pill-start">Начать</span>
+              </div>
+              <div class="lesson-title">Тайные приёмы</div>
+              <div class="lesson-desc">Очистка из руки, сброса и с рынка (≤6), пул Добора и Прокрутки, кража карт, 4 типа комбо и Жертвы.</div>
+              <div class="lesson-reward-tag">Практикум для уверенной игры</div>
+            </button>
+
+            <button class="lesson-card lesson-exam" id="lesson-card-3" data-lesson="3" type="button">
+              <div class="lesson-top">
+                <span class="lesson-kicker">Курс 3 · Экзамен · 50 HP против ИИ</span>
+                <span id="lesson-badge-3" class="lesson-pill-start">Начать</span>
+              </div>
+              <div class="lesson-title">Испытание Аркхэма</div>
+              <div class="lesson-desc">Настоящий бой 50 на 50 против ИИ «Обычный» с живым советником и разбором партии.</div>
+              <div class="lesson-reward-tag">За все 3 курса: титул «Выпускник Мискатоника»</div>
+            </button>
+          </div>
+
+          <div class="learn-section-title">Цель и цикл хода</div>
+          <div class="learn-card">
+            <p class="learn-lead">Снизьте рассудок соперника с <strong>50 до 0</strong>. Если колода Рынка (78 карт) иссякла — побеждает игрок с большим рассудком.</p>
+            <div class="turn-flow-grid">
+              <div class="flow-step"><span class="flow-num">1</span><span>Разыграй карты с руки (2 тапа)</span></div>
+              <div class="flow-step"><span class="flow-num">2</span><span>Купи усиления с Рынка в Сброс</span></div>
+              <div class="flow-step"><span class="flow-num">3</span><span>Очистка, Снос и Жертвы со стола</span></div>
+              <div class="flow-step"><span class="flow-num">4</span><span>Пробей Стража и атакуй врага</span></div>
+            </div>
+          </div>
+
+          <div class="learn-section-title">Значки эффектов на картах</div>
+          <div id="learn-icons-grid" class="learn-icons-grid"></div>
+
+          <div class="learn-section-title">Комбо, локации и управление</div>
+          <div class="learn-card learn-rules-compact">
+            <div class="learn-rule-row">
+              <strong>★ 4 условия Комбо:</strong>
+              <span>2+ карты одной фракции на столе · наличие своей локации · изгнание карты в этот ход · сброс карты в этот ход.</span>
+            </div>
+            <div class="learn-rule-row">
+              <strong>Локации и Стражи:</strong>
+              <span>Локация остаётся на столе и даёт эффект каждый ход. Локация со <strong>щитом (Страж)</strong> перекрывает прямой урон по игроку, пока её не разрушат.</span>
+            </div>
+            <div class="learn-rule-row">
+              <strong>Управление в бою:</strong>
+              <span><strong>Удерживайте</strong> любую карту, чтобы открыть её крупный арт и полное описание. 1-й тап в руке — выбор, 2-й тап — розыгрыш.</span>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- НИЖНИЙ ДОК НАВИГАЦИИ (4 ВКЛАДКИ) -->
+      <nav class="lobby-dock" id="lobby-dock" role="tablist" aria-label="Навигация лобби">
+        <button class="dock-btn active" data-lobby-tab="play" type="button" role="tab" aria-selected="true">
+          <span class="dock-ico" data-icon="play"></span>
+          <span class="dock-lbl">Играть</span>
+        </button>
+        <button class="dock-btn" data-lobby-tab="achievements" type="button" role="tab" aria-selected="false">
+          <span class="dock-ico" data-icon="trophy"></span>
+          <span id="dock-ach-badge" class="dock-badge hidden">0/22</span>
+          <span class="dock-lbl">Ачивки</span>
+        </button>
+        <button class="dock-btn" data-lobby-tab="collection" type="button" role="tab" aria-selected="false">
+          <span class="dock-ico" data-icon="cards"></span>
+          <span class="dock-lbl">Коллекция</span>
+        </button>
+        <button class="dock-btn" data-lobby-tab="learn" type="button" role="tab" aria-selected="false">
+          <span class="dock-ico" data-icon="learn"></span>
+          <span id="dock-learn-dot" class="dock-dot hidden"></span>
+          <span class="dock-lbl">Обучение</span>
+        </button>
+      </nav>
+    </section>
+
+    <!-- ЭКРАН 2: ОДНОЭКРАННЫЙ ИГРОВОЙ СТОЛ (100dvh БЕЗ СКРОЛЛА) -->
+    <section id="game-view" class="view game-arena hidden">
+      <!-- 1. ВЕРХНИЙ БАР: СОПЕРНИК -->
+      <header class="arena-top">
+        <div class="hud-strip opp-strip" id="opp-panel">
+          <div class="hud-left">
+            <button id="btn-back-lobby" class="icon-btn icon-btn-xs" title="В лобби"></button>
+            <button id="btn-game-board" class="icon-btn icon-btn-xs" title="Поле боя"></button>
+            <button id="btn-open-log" class="icon-btn icon-btn-xs" title="Журнал хода"></button>
+            <button id="btn-game-settings" class="icon-btn icon-btn-xs" title="Настройки"></button>
+            <div class="hud-identity">
+              <div class="hud-name-line">
+                <span id="opp-name" class="hud-name">Соперник</span>
+                <span id="room-badge" class="code-chip">-----</span>
+              </div>
+              <div id="opp-title-chip" class="hud-title-chip hidden"></div>
+              <div id="opp-counts" class="hud-sub">К:0 · Р:0 · С:0</div>
+            </div>
+          </div>
+
+          <div class="hud-right">
+            <button id="btn-attack-player" class="btn-strike hidden"></button>
+            <div class="sanity-pill-compact opp-meter" id="opp-sanity-box">
+              <div class="sanity-values">
+                <span class="mini-ico" data-icon="sanity"></span>
+                <strong id="opp-sanity">50</strong>
+              </div>
+              <div class="sanity-track">
+                <div id="opp-sanity-bar" class="sanity-fill opp-fill" style="width: 100%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Локации и сыгранные карты соперника прямо на открытом поле -->
+        <div id="opp-board-lane" class="board-lane opp-lane empty-lane">
+          <div id="opp-locations" class="locs-inline"></div>
+          <div id="opp-inplay" class="played-inline"></div>
+        </div>
+      </header>
+
+      <!-- ОЖИДАНИЕ СОПЕРНИКА (PvP) -->
+      <div id="waiting-box" class="waiting-banner hidden">
+        <div class="waiting-head">
+          <span class="pulse-ring"></span>
+          <span>Ожидание соперника · <strong id="wait-code">-----</strong></span>
+        </div>
+        <div class="waiting-btns">
+          <button id="btn-invite-friend-wait" class="btn btn-gold-outline btn-sm">Другу</button>
+          <button id="btn-share-invite" class="btn btn-eldritch btn-sm">Поделиться</button>
+          <button id="btn-copy-link" class="btn btn-ghost btn-sm">Ссылка</button>
+          <button id="btn-cancel-wait" class="btn btn-danger-outline btn-sm">Отмена</button>
+        </div>
       </div>
-      <div class="hub-list" id="hub-list"></div>
-      <div class="hub-actions">
-        <button class="sec-btn" id="hub-continue-btn" style="display:none;">▶ Продолжить</button>
-        <button class="roll-btn" id="hub-start-btn">⚔ В СПУСК</button>
+
+      <!-- 2. ЦЕНТРАЛЬНАЯ АРЕНА: РЫНОК НА ОТКРЫТОМ ПОЛЕ -->
+      <main class="arena-center">
+        <div class="market-head-inline">
+          <div class="market-label-group">
+            <span class="arena-tag">Рынок</span>
+            <span id="market-deck-count" class="deck-pill">47</span>
+            <span id="log-latest" class="mini-ticker"></span>
+          </div>
+          <button id="btn-buy-staple" class="staple-chip">
+            <span class="staple-cost">2</span>
+            <span class="staple-name">Послушник</span>
+          </button>
+        </div>
+        <div id="market-cards" class="arena-rail market-rail"></div>
+
+        <!-- Мои локации и разыгранные карты (с кнопками Жертвы) прямо на открытом поле -->
+        <div id="my-board-zone" class="board-lane my-lane empty-lane">
+          <div id="my-locations" class="locs-inline"></div>
+          <div id="my-inplay" class="played-inline"></div>
+        </div>
+      </main>
+
+      <!-- 3. ПАНЕЛЬ РЕСУРСОВ И УПРАВЛЕНИЯ (КОМПАКТНАЯ) -->
+      <div class="arena-command" id="command-bar">
+        <div class="cmd-resources">
+          <div class="res-chip res-influence" title="Влияние">
+            <span class="res-ico" data-icon="influence"></span>
+            <strong id="pool-inf">0</strong>
+          </div>
+          <div class="res-chip res-madness" title="Урон">
+            <span class="res-ico" data-icon="madness"></span>
+            <strong id="pool-mad">0</strong>
+          </div>
+          <button id="btn-use-draw" class="res-chip res-draw hidden" type="button" title="Взять 1 карту из колоды">
+            <span class="res-ico" data-icon="draw"></span>
+            <strong id="pool-draw">0</strong>
+            <span class="chip-lbl">Добор</span>
+          </button>
+          <button id="btn-use-loot" class="res-chip res-loot hidden" type="button" title="Прокрутка: взять 1 карту и сбросить 1 на выбор">
+            <span class="res-ico" data-icon="loot"></span>
+            <strong id="pool-loot">0</strong>
+            <span class="chip-lbl">Прокрутка</span>
+          </button>
+          <button id="btn-mode-trash" class="res-chip res-trash hidden" title="Режим очистки (рука, рынок ≤6 или сброс)">
+            <span class="res-ico" data-icon="trash"></span>
+            <strong id="pool-trash">0</strong>
+            <span class="chip-lbl">Изгнать</span>
+          </button>
+          <button id="btn-mode-destroy" class="res-chip res-destroy hidden" title="Разрушить любую локацию соперника">
+            <span class="res-ico" data-icon="destroy"></span>
+            <strong id="pool-destroy">0</strong>
+            <span class="chip-lbl">Снести</span>
+          </button>
+          <button id="btn-mode-return" class="res-chip res-return hidden" title="Вернуть изгнанную карту на верх колоды">
+            <span class="res-ico" data-icon="return"></span>
+            <strong id="pool-return">0</strong>
+            <span class="chip-lbl">Вернуть</span>
+          </button>
+          <div id="faction-synergies" class="synergy-dots"></div>
+        </div>
+
+        <div class="cmd-actions">
+          <button id="btn-trash-discard" class="ctrl-mini ctrl-gold hidden">Сброс</button>
+          <button id="btn-play-all" class="ctrl-mini ctrl-green hidden">Всё</button>
+          <button id="btn-end-turn" class="btn-end-compact">Ждём...</button>
+        </div>
+      </div>
+
+      <!-- 4. НИЖНЯЯ ЗОНА: МОЯ РУКА И СТАТУС -->
+      <footer class="arena-bottom" id="my-panel">
+        <!-- Баннеры активного режима (сброс / очистка / выбранная карта) -->
+        <div id="mode-banner" class="mode-banner hidden">
+          <span id="mode-banner-text"></span>
+          <div id="mode-banner-actions" class="mode-banner-actions"></div>
+        </div>
+
+        <div id="my-hand" class="arena-rail hand-fan"></div>
+
+        <div class="hud-strip my-strip">
+          <div class="hud-left">
+            <div class="hud-identity">
+              <div class="hud-name-line">
+                <span id="my-name" class="hud-name">Вы</span>
+                <span id="turn-indicator" class="turn-pill">Ход 1</span>
+              </div>
+              <div id="my-title-chip" class="hud-title-chip hidden"></div>
+              <div class="hud-sub">
+                Кол:<strong id="my-deck-cnt">0</strong> ·
+                <button id="btn-open-discard" class="inline-link">Сброс:<strong id="my-discard-cnt">0</strong></button> ·
+                Изг:<strong id="my-exiled-cnt">0</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-right">
+            <div class="sanity-pill-compact my-meter" id="my-sanity-box">
+              <div class="sanity-values">
+                <span class="mini-ico" data-icon="sanity"></span>
+                <strong id="my-sanity">50</strong>
+              </div>
+              <div class="sanity-track">
+                <div id="my-sanity-bar" class="sanity-fill my-fill" style="width: 100%"></div>
+              </div>
+            </div>
+            <button id="btn-surrender" class="icon-btn icon-btn-xs icon-btn-danger" title="Сдаться"></button>
+          </div>
+        </div>
+      </footer>
+
+      <!-- ИНТЕРАКТИВНЫЙ НАСТАВНИК: ПРОФЕССОР СТЕРЛИНГ БЛЭКВУД -->
+      <div id="mentor-hud" class="mentor-hud hidden">
+        <div id="mentor-expanded" class="mentor-stage">
+          <div class="mentor-portrait-col">
+            <img id="mentor-img" class="mentor-img hidden" alt="Профессор Блэквуд" />
+            <div id="mentor-fallback" class="mentor-fallback">СБ</div>
+          </div>
+          <div class="mentor-bubble">
+            <div class="mentor-bubble-head">
+              <div class="mentor-head-text">
+                <span id="mentor-speaker" class="mentor-speaker">Профессор Блэквуд</span>
+                <span id="mentor-title" class="mentor-title"></span>
+              </div>
+              <button id="btn-mentor-collapse" class="mentor-min-btn" type="button" title="Свернуть подсказку" aria-label="Свернуть">−</button>
+            </div>
+            <div id="mentor-text" class="mentor-text"></div>
+          </div>
+        </div>
+
+        <button id="mentor-mini-btn" class="mentor-mini-chip hidden" type="button">
+          <img id="mentor-mini-img" class="mentor-mini-img hidden" alt="" />
+          <span id="mentor-mini-fb" class="mentor-mini-fb">СБ</span>
+          <span id="mentor-mini-lbl" class="mentor-mini-lbl">Совет профессора</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- МОДАЛКА: ПРОФИЛЬ ИГРОКА TELEGRAM -->
+    <div id="profile-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet profile-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Профиль</h3>
+          <button id="btn-close-profile" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+
+        <div class="prof-hero">
+          <div id="prof-avatar-ring" class="avatar-ring avatar-ring-lg tier-default">
+            <img id="prof-avatar-img" class="avatar-img hidden" alt="" referrerpolicy="no-referrer" />
+            <span id="prof-avatar-fallback" class="avatar-initials">И</span>
+          </div>
+          <div id="prof-name" class="prof-name">Игрок</div>
+          <div id="prof-username" class="prof-username hidden"></div>
+          <button id="btn-copy-my-id" class="prof-id-chip hidden" type="button" title="Скопировать ID">
+            <span>ID: <strong id="prof-my-id">—</strong></span>
+            <span class="prof-id-copy">копировать</span>
+          </button>
+          <div class="prof-title-bar">
+            <span id="prof-title-badge" class="title-badge title-badge-lg tier-none">Без титула</span>
+            <button id="btn-prof-change-title" class="prof-link-btn" type="button">Сменить</button>
+          </div>
+        </div>
+
+        <div class="prof-stats-grid">
+          <div class="stat-cell">
+            <span class="stat-num stat-emerald" id="stat-solo">0</span>
+            <span class="stat-label">Побед ИИ</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-num" id="stat-wins">0</span>
+            <span class="stat-label">Побед PvP</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-num stat-muted" id="stat-losses">0</span>
+            <span class="stat-label">Поражений</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-num stat-sapphire" id="stat-winrate">—</span>
+            <span class="stat-label">Винрейт</span>
+          </div>
+        </div>
+
+        <div class="prof-streak-row">
+          <div class="prof-streak-pill">
+            <span class="prof-streak-lbl">Текущая серия</span>
+            <strong id="stat-streak">0</strong>
+          </div>
+          <div class="prof-streak-pill">
+            <span class="prof-streak-lbl">Лучшая серия</span>
+            <strong id="stat-best-streak">0</strong>
+          </div>
+        </div>
+
+        <div class="prof-diff-block">
+          <div class="prof-diff-head">
+            <span class="section-label" style="margin-bottom:0;">По уровням сложности</span>
+            <span id="prof-stats-status" class="prof-recent-status"></span>
+          </div>
+          <div class="prof-diff-table">
+            <div class="prof-diff-cols" aria-hidden="true">
+              <span>Режим</span>
+              <span>В</span>
+              <span>П</span>
+              <span>%</span>
+            </div>
+            <div id="prof-diff-list" class="prof-diff-list"></div>
+          </div>
+          <div id="prof-diff-note" class="prof-diff-note hidden"></div>
+        </div>
+
+        <button id="btn-prof-open-ach" class="ach-entry-btn" type="button">
+          <div class="ach-entry-left">
+            <span class="ach-entry-ico" data-icon="trophy"></span>
+            <span class="ach-entry-label">Достижения</span>
+          </div>
+          <div class="ach-entry-right">
+            <span id="prof-ach-cnt" class="ach-entry-count">0 / 22</span>
+            <span class="ach-entry-arrow">›</span>
+          </div>
+          <div class="ach-entry-bar">
+            <div id="prof-ach-fill" class="ach-entry-fill" style="width: 0%"></div>
+          </div>
+        </button>
+
+        <div class="prof-recent-block">
+          <div class="prof-recent-head">
+            <span class="section-label" style="margin-bottom:0;">Последние партии (3)</span>
+            <span id="prof-recent-status" class="prof-recent-status"></span>
+          </div>
+          <div id="prof-recent-list" class="prof-recent-list">
+            <div class="prof-recent-empty">Загрузка...</div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <!-- БОЕВАЯ ПАНЕЛЬ -->
-    <div class="battle-panel" id="battle-panel">
-      <div class="roll-phase-box" id="roll-phase-box">
-        <div class="pouch-bar">
-          <div class="pouch-preview" id="pouch-preview"></div>
-          <button class="retreat-btn" id="retreat-hub-btn">В Заставу</button>
+    <!-- МОДАЛКА: СПИСОК ДРУЗЕЙ И БЫСТРЫЙ ВЫЗОВ НА ДУЭЛЬ -->
+    <div id="friends-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet friends-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Друзья</h3>
+          <button id="btn-close-friends" class="icon-btn icon-btn-sm">✕</button>
         </div>
-        <button class="roll-btn" id="roll-btn">🎲 БРОСИТЬ КОСТИ</button>
-      </div>
+        <p id="friends-modal-sub" class="gallery-hint">Нажмите «Вызов», чтобы создать дуэль и отправить другу кнопку входа прямо в Telegram.</p>
 
-      <div class="solve-phase-box" id="solve-phase-box" style="display:none;">
-        <div class="hand-row" id="hand-row"></div>
-        <div class="skills-row" id="skills-row"></div>
-        <div class="solve-actions">
-          <button class="shield-btn" id="shield-btn">🛡 В Щит</button>
-          <button class="end-turn-btn" id="end-turn-btn">Конец хода</button>
+        <div class="friend-add-row">
+          <input
+            id="input-friend-id"
+            type="text"
+            maxlength="40"
+            placeholder="@username или Telegram ID"
+            autocomplete="off"
+          />
+          <button id="btn-add-friend" class="btn btn-eldritch btn-sm" type="button">Добавить</button>
+        </div>
+
+        <div class="friends-section-head">
+          <span class="section-label" style="margin-bottom:0;">Мои друзья</span>
+          <span id="friends-status-lbl" class="prof-recent-status"></span>
+        </div>
+        <div id="friends-list" class="friends-list">
+          <div class="prof-recent-empty">Загрузка...</div>
+        </div>
+
+        <div id="friends-recent-block" class="friends-recent-block hidden">
+          <div class="friends-section-head">
+            <span class="section-label" style="margin-bottom:0;">Недавние соперники (PvP)</span>
+          </div>
+          <div id="friends-recent-list" class="friends-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: ЗАЩИТА ОТ ПРЕЖДЕВРЕМЕННОГО КОНЦА ХОДА -->
+    <div id="confirm-end-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet confirm-end-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Завершить ход?</h3>
+          <button id="btn-close-confirm-end" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p class="confirm-end-sub">Остались неиспользованные ресурсы — они сгорят при передаче хода:</p>
+        <div id="confirm-end-list" class="confirm-end-list"></div>
+        <div class="confirm-end-actions">
+          <button id="btn-confirm-end-cancel" class="btn btn-eldritch btn-sm">Вернуться к ходу</button>
+          <button id="btn-confirm-end-ok" class="btn btn-danger-outline btn-sm">Всё равно завершить</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: ВЫБОР ЭФФЕКТА «ИЛИ» -->
+    <div id="choice-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet choice-sheet" id="choice-modal-body"></div>
+    </div>
+
+    <!-- МОДАЛКА: ВОЗВРАТ ИЗГНАННОЙ КАРТЫ -->
+    <div id="return-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Вернуть на верх колоды</h3>
+          <button id="btn-close-return" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p class="gallery-hint">Выберите карту, изгнанную в этом ходу — она ляжет на самый верх вашей колоды.</p>
+        <div id="return-cards-list" class="discard-list"></div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: ЖУРНАЛ ХОДА / ИСТОРИИ ПАРТИИ -->
+    <div id="log-modal" class="modal log-modal-layer hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet log-sheet">
+        <div class="modal-header sticky-header">
+          <h3 id="log-modal-title">Журнал партии</h3>
+          <div class="log-head-actions">
+            <button id="btn-toggle-log-order" class="log-order-btn" type="button" title="Переключить порядок ходов">С конца</button>
+            <button id="btn-close-log" class="icon-btn icon-btn-sm">✕</button>
+          </div>
+        </div>
+        <div id="log-modal-meta" class="log-modal-meta hidden"></div>
+        <div id="log-modal-list" class="log-modal-list"></div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: ВЫБОР ПОЛЯ БОЯ (ВО ВРЕМЯ ПАРТИИ) -->
+    <div id="boards-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet gallery-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Выбор поля боя</h3>
+          <button id="btn-close-boards" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <p class="gallery-hint">Переключайте стиль игрового стола в любой момент прямо во время партии.</p>
+        <div id="boards-grid" class="boards-grid"></div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: КРУПНЫЙ ПРОСМОТР КАРТЫ -->
+    <div id="card-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet card-preview-sheet" id="card-modal-body"></div>
+    </div>
+
+    <!-- МОДАЛКА: СБРОС / ИЗГНАНИЕ -->
+    <div id="discard-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet">
+        <div class="modal-header sticky-header">
+          <h3 id="discard-modal-title">Сброс</h3>
+          <button id="btn-close-discard" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+        <div id="discard-cards-list" class="discard-list"></div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: ФИНАЛ ПАРТИИ -->
+    <div id="gameover-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet gameover-sheet">
+        <div id="gameover-icon" class="go-emblem"></div>
+        <h2 id="gameover-title" class="go-title">Победа</h2>
+        <p id="gameover-desc" class="go-desc"></p>
+        <div id="gameover-debrief" class="go-debrief hidden"></div>
+        <div class="go-actions">
+          <button id="btn-go-next-tut" class="btn btn-gold-outline hidden" type="button">Следующий курс →</button>
+          <button id="btn-go-retry-tut" class="btn btn-crimson btn-sm hidden" type="button">Попробовать снова</button>
+          <button id="btn-go-lobby" class="btn btn-eldritch">Вернуться в лобби</button>
+          <button id="btn-go-log" class="btn btn-ghost btn-sm" type="button">Журнал боя</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: НАСТРОЙКИ -->
+    <div id="settings-modal" class="modal hidden">
+      <div class="modal-backdrop"></div>
+      <div class="modal-sheet settings-sheet">
+        <div class="modal-header sticky-header">
+          <h3>Настройки</h3>
+          <button id="btn-close-settings" class="icon-btn icon-btn-sm">✕</button>
+        </div>
+
+        <div class="settings-body">
+          <div class="settings-section-title">Игра</div>
+
+          <div class="setting-group">
+            <div class="setting-title">Скорость моих анимаций</div>
+            <div class="setting-sub">Показ разыгранных и купленных вами карт</div>
+            <div class="seg-control" data-setting-seg="myAnimSpeed">
+              <button class="seg-btn" data-val="off">Выкл</button>
+              <button class="seg-btn" data-val="fast">Быстро</button>
+              <button class="seg-btn" data-val="normal">Норма</button>
+              <button class="seg-btn" data-val="slow">Плавно</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-title">Скорость хода соперника / ИИ</div>
+            <div class="setting-sub">Пошаговый показ действий противника</div>
+            <div class="seg-control" data-setting-seg="oppAnimSpeed">
+              <button class="seg-btn" data-val="skip">Мгновенно</button>
+              <button class="seg-btn" data-val="fast">Быстро</button>
+              <button class="seg-btn" data-val="normal">Норма</button>
+              <button class="seg-btn" data-val="slow">Медленно</button>
+            </div>
+          </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Авто-удар в конце хода</div>
+              <div class="setting-sub">Наносить оставшийся урон сопернику, если путь не перекрыт Стражем</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-auto-strike" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Защита конца хода</div>
+              <div class="setting-sub">Предупреждать о картах в руке, влиянии, уроне и эффектах</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-confirm-end" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="settings-section-title">Графика</div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Анимации на картах</div>
+              <div class="setting-sub">Дыхание арта и световые ауры (выкл экономит заряд батареи)</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-card-fx" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Размытие интерфейса</div>
+              <div class="setting-sub">Эффект матового стекла на панелях (выкл снижает нагрузку на GPU)</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-ui-blur" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">3D-блик и наклон карт</div>
+              <div class="setting-sub">Живой стеклянный отблеск от пальца и гироскопа при просмотре карты</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-card-3d" checked />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="settings-section-title">Звук</div>
+
+          <div class="setting-group">
+            <div class="setting-row" style="margin-bottom:8px;">
+              <div>
+                <div class="setting-title">Фоновый эмбиент</div>
+                <div class="setting-sub" id="music-status-sub">Загрузите трек web/ambient.mp3</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="set-music-enabled" />
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <div class="volume-row">
+              <span class="vol-lbl">Громкость</span>
+              <input type="range" id="set-music-volume" min="0" max="100" step="5" value="45" />
+              <span id="set-music-vol-val" class="vol-val">45%</span>
+            </div>
+          </div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-title">Звуки эффектов</div>
+              <div class="setting-sub">Звуки розыгрыша карт, покупок, комбо и ударов</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="set-sfx-enabled" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  <div id="ach-banner"></div>
-  <svg class="drag-svg" id="drag-svg" aria-hidden="true">
-    <line id="drag-line" x1="0" y1="0" x2="0" y2="0" stroke="#fde047" stroke-width="2.5" stroke-dasharray="6 5" stroke-linecap="round" opacity="0.82"></line>
-  </svg>
-  <div class="drag-ghost" id="drag-ghost"></div>
-
-  <!-- МОДАЛКА ВЫБОРА -->
-  <div class="modal-backdrop" id="choice-modal">
-    <div class="modal-box">
-      <div class="modal-tag" id="choice-tag">НАГРАДА</div>
-      <div class="modal-title" id="choice-title">Выбери</div>
-      <div class="modal-sub" id="choice-sub"></div>
-      <div class="choice-list" id="choice-list"></div>
-      <div class="choice-footer" id="choice-footer"></div>
-    </div>
-  </div>
-
-  <!-- МОДАЛКА 30 ДОСТИЖЕНИЙ -->
-  <div class="modal-backdrop" id="codex-modal">
-    <div class="modal-box">
-      <div class="modal-tag">ЗАЛ СЛАВЫ</div>
-      <div class="modal-title">🏆 Достижения (30)</div>
-      <div class="modal-sub" id="codex-progress">Открыто: 0 / 30</div>
-      <div class="codex-list" id="codex-list"></div>
-      <button class="roll-btn" id="codex-close" style="margin-top:12px;padding:10px;font-size:13px;">ЗАКРЫТЬ</button>
-    </div>
-  </div>
-
-  <!-- СПРАВКА -->
-  <div class="modal-backdrop" id="help-modal">
-    <div class="modal-box">
-      <div class="modal-tag">ПРАВИЛА</div>
-      <div class="modal-title">TESSERA v6.4</div>
-      <div class="help-list">
-        <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
-        <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
-        <div>🛡 <b>Броня и Щит:</b> 🛡/🛡🛡 требует доп. ударов или бронебойных материалов. В <b>Щит</b> можно вложить максимум <b>1 кость за ход</b> (блок = половина грани с округлением вверх).</div>
-        <div>✨ <b>Навыки:</b> <b>+1</b> и <b>−1</b> закреплены навсегда; рядом — до 3 спецнавыков твоего класса.</div>
-        <div>🏰 <b>Застава и Алтарь:</b> добытые <b>Камень 🪨</b> и <b>Осколки ✦</b> остаются навсегда — строй 5 зданий, настраивай аспекты Алтаря и открывай Печати Испытаний!</div>
-      </div>
-      <button class="roll-btn" id="help-close" style="margin-top:14px;padding:10px;font-size:13px;">ПОНЯТНО</button>
-    </div>
-  </div>
-
-  <div id="err-box" style="display:none;position:fixed;inset:12px;top:auto;z-index:999;background:#2a0b10;border:1px solid #ff6b6b;color:#ffd6d6;padding:10px 12px;border-radius:10px;font-size:12px;word-break:break-word;"></div>
-  <script>
-    const showErr = (msg) => {
-      const el = document.getElementById("err-box");
-      if (el) { el.style.display = "block"; el.textContent = "Ошибка: " + msg; }
-    };
-    window.addEventListener("error", (e) => showErr(e.message || e.error));
-    window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
-  </script>
-  <script type="module" src="./js/game.js?v=16"></script>
+  <script src="/static/card_art.js?v=27"></script>
+  <script src="/static/settings.js?v=27"></script>
+  <script src="/static/audio.js?v=27"></script>
+  <script src="/static/app.js?v=27"></script>
 </body>
 </html>
