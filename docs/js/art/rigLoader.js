@@ -5,6 +5,7 @@
 const VER_ACT1 = "14";
 const VER_ACT2 = "15";
 const VER_ACT3 = "16";
+const VER_ACT4 = "17";
 
 const MODULAR_MONSTERS = {
   // Акт I — Осаждённые Погреба
@@ -24,7 +25,13 @@ const MODULAR_MONSTERS = {
   leech:       () => import(`./monsters/leech.js?v=${VER_ACT3}`),
   swamp_troll: () => import(`./monsters/swamp_troll.js?v=${VER_ACT3}`),
   bog_witch:   () => import(`./monsters/bog_witch.js?v=${VER_ACT3}`),
-  boss_swamp:  () => import(`./monsters/boss_swamp.js?v=${VER_ACT3}`)
+  boss_swamp:  () => import(`./monsters/boss_swamp.js?v=${VER_ACT3}`),
+  // Акт IV — Пылающая Кузня Глубин
+  orc:         () => import(`./monsters/orc.js?v=${VER_ACT4}`),
+  armor:       () => import(`./monsters/armor.js?v=${VER_ACT4}`),
+  golem:       () => import(`./monsters/golem.js?v=${VER_ACT4}`),
+  wyvern:      () => import(`./monsters/wyvern.js?v=${VER_ACT4}`),
+  boss_dragon: () => import(`./monsters/boss_dragon.js?v=${VER_ACT4}`)
 };
 
 const moduleCache = new Map();
