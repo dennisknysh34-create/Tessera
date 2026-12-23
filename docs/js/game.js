@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=25";
+import { MonolithicStage2D } from "./stage2d.js?v=26";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -623,11 +623,34 @@ function openCodexModal() {
 // =========================================================================
 // 6. ЭКРАН ЗАСТАВЫ (HUB): БАЗА / АЛТАРЬ / КЛАССЫ / ПЕЧАТИ
 // =========================================================================
+function getHubUpgradeFlags() {
+  const flags = {};
+  for (let i = 0; i < BUILDINGS.length; i++) {
+    const b = BUILDINGS[i];
+    const lvl = meta.buildings[b.id] || 0;
+    if (lvl >= b.maxLvl) {
+      flags[b.id] = false;
+    } else {
+      const cost = b.costs[lvl];
+      flags[b.id] = (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
+    }
+  }
+  return flags;
+}
+
+const HUB_MAX_SUMMARIES = {
+  tavern: "Все бонусы активны: +8 Макс. ХП, 80 золота, +2 щита, исцеление у костра.",
+  forge:  "Все бонусы активны: ковка до Тира III, железная кость со старта, -20% цены.",
+  guild:  "Все бонусы активны: все классы, Печати, +1 реролл, +1 реликвия, +20% 🪨 и ✦.",
+  tower:  "Все бонусы активны: кости d4, d8, d10 и d12, всегда 3 пути на развилках.",
+  shrine: "Все бонусы активны: +15% круг, +1 старт. Фокус, лимит 7, +1 Фокус за попадание."
+};
+
 function enterHub(reason = "boot") {
   screenMode = "hub";
   ui.choiceModal.classList.remove("open");
   arena.setVisible(false);
-  stage2d.setHubMode(meta.buildings);
+  stage2d.setHubMode(meta.buildings, getHubUpgradeFlags());
   audio.setMusicTheme("hub");
 
   ui.arenaRoot.classList.remove("tavern-mode");
@@ -696,27 +719,35 @@ function renderHub() {
       const lvl = meta.buildings[b.id] || 0;
       const maxed = lvl >= b.maxLvl;
       const cost = maxed ? null : b.costs[lvl];
-      const canBuy = !maxed && (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
-      const descText = maxed ? "Максимальный уровень — строение завершено!" : b.tierDescs[lvl];
+      const hasStone = maxed || (meta.stone || 0) >= cost.stone;
+      const hasShards = maxed || (meta.shards || 0) >= cost.shards;
+      const canBuy = !maxed && hasStone && hasShards;
 
-      let costStr = "МАКС";
+      const descHtml = maxed
+        ? (HUB_MAX_SUMMARIES[b.id] || "Максимальный уровень — строение завершено!")
+        : `<b class="hc-next">Ур. ${lvl + 1}:</b> ${b.tierDescs[lvl]}`;
+
+      let costHtml = "✓ МАКС";
       if (!maxed) {
         const parts = [];
-        if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
-        if (cost.shards > 0) parts.push(`${cost.shards}✦`);
-        costStr = parts.join(" ");
+        if (cost.stone > 0) parts.push(`<span class="${hasStone ? "cost-ok" : "cost-lack"}">${cost.stone}🪨</span>`);
+        if (cost.shards > 0) parts.push(`<span class="${hasShards ? "cost-ok" : "cost-lack"}">${cost.shards}✦</span>`);
+        costHtml = (canBuy ? "▲ " : "") + parts.join(" ");
       }
 
+      const cardCls = canBuy ? "hub-card can-buy" : maxed ? "hub-card is-maxed" : "hub-card";
+      const btnCls = maxed ? "build-btn maxed-btn" : canBuy ? "build-btn ready-btn" : "build-btn";
+
       return `
-        <div class="hub-card">
-          <div class="hc-icon" style="border-color:${b.accent}66">${b.icon}</div>
+        <div class="${cardCls}">
+          <div class="hc-icon" style="border-color:${b.accent}${canBuy ? "cc" : "55"}">${b.icon}</div>
           <div class="hc-info">
             <div class="hc-title" style="color:${b.accent}">${b.id === "guild" ? "Ротонда Испытаний" : b.name} <span>ур. ${lvl}/${b.maxLvl}</span></div>
-            <div class="hc-desc">${descText}</div>
+            <div class="hc-desc">${descHtml}</div>
           </div>
           <div class="hc-actions">
-            ${(b.id === "tavern" || b.id === "forge" || b.id === "guild" || b.id === "tower" || b.id === "shrine") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
-            <button class="build-btn" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costStr}</button>
+            <button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>
+            <button class="${btnCls}" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costHtml}</button>
           </div>
         </div>
       `;
@@ -829,7 +860,7 @@ ui.hubList.addEventListener("click", (e) => {
     storage.saveMeta(meta);
 
     audio.playBuild();
-    stage2d.setHubMode(meta.buildings);
+    stage2d.setHubMode(meta.buildings, getHubUpgradeFlags());
     stage2d.triggerBuildSparkle();
     checkBuildAndRunAchievements();
     if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
@@ -3529,7 +3560,7 @@ storage.loadMetaCloud().then((cloud) => {
     meta = normalizeMeta(cloud);
     storage.saveMeta(meta);
     if (screenMode === "hub") {
-      stage2d.setHubMode(meta.buildings);
+      stage2d.setHubMode(meta.buildings, getHubUpgradeFlags());
       renderHub();
     }
   }

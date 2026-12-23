@@ -1,5 +1,5 @@
 import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
-import { renderIsoHubCanvas, drawIsoHubLive, hitTestHubBuilding } from "./hubIso.js?v=25";
+import { renderIsoHubCanvas, drawIsoHubLive, hitTestHubBuilding } from "./hubIso.js?v=26";
 import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=19";
 import { getActiveTavernScene, ensureTavernScene, clearTavernScene } from "./art/hub/tavernLoader.js?v=20";
 import { getActiveForgeScene, ensureForgeScene, clearForgeScene } from "./art/hub/forgeLoader.js?v=21";
@@ -38,6 +38,7 @@ export class MonolithicStage2D {
     this.shrineLvl = 0;
     this.bossPhase2 = false;
     this.buildings = { tavern: 0, forge: 0, shrine: 0, guild: 0, tower: 0 };
+    this.hubCanUpgrade = {};
 
     this.hitFlash = 0;
     this.hitStop = 0;
@@ -92,7 +93,7 @@ export class MonolithicStage2D {
     this.canvas.height = Math.round(this.h * this.dpr);
   }
 
-  setHubMode(buildings) {
+  setHubMode(buildings, canUpgrade = {}) {
     this.mode = "hub";
     clearActiveRig();
     clearTavernScene();
@@ -100,8 +101,8 @@ export class MonolithicStage2D {
     clearGuildScene();
     clearTowerScene();
     clearShrineScene();
-    clearTowerScene();
     this.buildings = { ...buildings };
+    this.hubCanUpgrade = { ...(canUpgrade || {}) };
   }
 
   setTavernMode(view, tavernLvl, heroState = {}) {
@@ -830,7 +831,7 @@ export class MonolithicStage2D {
     if (this.mode === "hub") {
       const hubBg = this._getHubBackdrop(this.buildings);
       ctx.drawImage(hubBg, 0, 0, this.w, this.h);
-      drawIsoHubLive(ctx, this.w, this.h, t, this.buildings);
+      drawIsoHubLive(ctx, this.w, this.h, t, this.buildings, this.hubCanUpgrade);
     } else if (this.mode === "tavern") {
       ctx.fillStyle = "#08060c";
       ctx.fillRect(0, 0, this.w, this.h);
