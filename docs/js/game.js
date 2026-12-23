@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=24";
+import { MonolithicStage2D } from "./stage2d.js?v=25";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -711,7 +711,7 @@ function renderHub() {
         <div class="hub-card">
           <div class="hc-icon" style="border-color:${b.accent}66">${b.icon}</div>
           <div class="hc-info">
-            <div class="hc-title" style="color:${b.accent}">${b.name} <span>ур. ${lvl}/${b.maxLvl}</span></div>
+            <div class="hc-title" style="color:${b.accent}">${b.id === "guild" ? "Ротонда Испытаний" : b.name} <span>ур. ${lvl}/${b.maxLvl}</span></div>
             <div class="hc-desc">${descText}</div>
           </div>
           <div class="hc-actions">
@@ -1050,15 +1050,18 @@ ui.tavernHeroStrip.addEventListener("click", (e) => {
   renderTavern();
 });
 
-// Тап прямо по Таверне на изометрической карте Заставы открывает её!
+// Тап прямо по любому зданию или его плашке на карте Заставы открывает его!
 ui.stage2dCanvas.addEventListener("click", (e) => {
   if (screenMode !== "hub") return;
   const rect = ui.stage2dCanvas.getBoundingClientRect();
   const lx = e.clientX - rect.left;
   const ly = e.clientY - rect.top;
-  if (stage2d.hitTestHubTavern(lx, ly)) {
-    enterTavern("interior");
-  }
+  const bId = stage2d.hitTestHubBuilding(lx, ly);
+  if (bId === "tavern") enterTavern("interior");
+  else if (bId === "forge") enterForge();
+  else if (bId === "guild") enterGuild();
+  else if (bId === "tower") enterTower();
+  else if (bId === "shrine") enterShrine();
 });
 
 

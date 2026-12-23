@@ -1,5 +1,5 @@
 import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
-import { renderIsoHubCanvas, drawIsoHubLive, createIsoProjector } from "./hubIso.js?v=13";
+import { renderIsoHubCanvas, drawIsoHubLive, hitTestHubBuilding } from "./hubIso.js?v=25";
 import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=19";
 import { getActiveTavernScene, ensureTavernScene, clearTavernScene } from "./art/hub/tavernLoader.js?v=20";
 import { getActiveForgeScene, ensureForgeScene, clearForgeScene } from "./art/hub/forgeLoader.js?v=21";
@@ -171,15 +171,13 @@ export class MonolithicStage2D {
     });
   }
 
+  hitTestHubBuilding(lx, ly) {
+    if (this.mode !== "hub" || !this.w || !this.h) return null;
+    return hitTestHubBuilding(this.w, this.h, lx, ly, this.buildings);
+  }
+
   hitTestHubTavern(lx, ly) {
-    if (this.mode !== "hub" || !this.w || !this.h) return false;
-    const { u, iso } = createIsoProjector(this.w, this.h);
-    const pt = iso(-2.15, -2.51, 1.35);
-    const rx = Math.max(46, u * 1.75);
-    const ry = Math.max(42, u * 1.65);
-    const dx = (lx - pt.x) / rx;
-    const dy = (ly - pt.y) / ry;
-    return dx * dx + dy * dy <= 1.0;
+    return this.hitTestHubBuilding(lx, ly) === "tavern";
   }
 
   setBattleMode(actId, monster, isPhase2 = false) {
@@ -187,6 +185,9 @@ export class MonolithicStage2D {
     this.mode = "battle";
     clearTavernScene();
     clearForgeScene();
+    clearGuildScene();
+    clearTowerScene();
+    clearShrineScene();
     this.actId = actId;
     this.monster = monster;
     this.bossPhase2 = !!isPhase2;
@@ -830,28 +831,6 @@ export class MonolithicStage2D {
       const hubBg = this._getHubBackdrop(this.buildings);
       ctx.drawImage(hubBg, 0, 0, this.w, this.h);
       drawIsoHubLive(ctx, this.w, this.h, t, this.buildings);
-
-      // Мягкий значок входа над Таверной на карте Заставы (кликабельно!)
-      const { u, iso } = createIsoProjector(this.w, this.h);
-      const tLv = this.buildings.tavern || 0;
-      const topZ = tLv >= 2 ? 3.25 : 2.35;
-      const tp = iso(-2.15, -2.51, topZ);
-      const bob = Math.sin(t * 2.8) * 2.5;
-      ctx.save();
-      ctx.translate(tp.x, Math.max(44, tp.y + bob));
-      ctx.fillStyle = "rgba(18, 13, 24, 0.84)";
-      ctx.strokeStyle = "rgba(243, 205, 102, 0.78)";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.roundRect(-34, -11, 68, 20, 10);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#ffe9a8";
-      ctx.font = "700 10px Inter, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("🍺 Таверна", 0, -0.5);
-      ctx.restore();
     } else if (this.mode === "tavern") {
       ctx.fillStyle = "#08060c";
       ctx.fillRect(0, 0, this.w, this.h);
@@ -968,7 +947,7 @@ export class MonolithicStage2D {
     }
 
     // Дрейфующие угольки / пыль (внутри Таверны свой живой свет и погода)
-    if (this.mode !== "tavern" && this.mode !== "forge" && this.mode !== "guild" && this.mode !== "tower" && this.mode !== "shrine") {
+    if (this.mode === "battle") {
     const pCol = this.mode === "hub" ? "255,195,95" : this.actId === 2 ? "104,218,255" : this.actId === 3 ? "74,222,128" : this.actId === 5 ? "165,212,255" : this.actId === 6 ? (this.bossPhase2 ? "255,110,175" : "216,144,255") : "255,176,88";
     for (let i = 0; i < this.embers.length; i++) {
       const e = this.embers[i];
