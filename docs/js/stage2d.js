@@ -5,6 +5,7 @@ import { getActiveTavernScene, ensureTavernScene, clearTavernScene } from "./art
 import { getActiveForgeScene, ensureForgeScene, clearForgeScene } from "./art/hub/forgeLoader.js?v=21";
 import { getActiveGuildScene, ensureGuildScene, clearGuildScene } from "./art/hub/guildLoader.js?v=22";
 import { getActiveTowerScene, ensureTowerScene, clearTowerScene } from "./art/hub/watchtowerLoader.js?v=23";
+import { getActiveShrineScene, ensureShrineScene, clearShrineScene } from "./art/hub/shrineLoader.js?v=24";
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -34,6 +35,7 @@ export class MonolithicStage2D {
     this.forgeLvl = 0;
     this.guildLvl = 0;
     this.towerLvl = 0;
+    this.shrineLvl = 0;
     this.bossPhase2 = false;
     this.buildings = { tavern: 0, forge: 0, shrine: 0, guild: 0, tower: 0 };
 
@@ -97,6 +99,7 @@ export class MonolithicStage2D {
     clearForgeScene();
     clearGuildScene();
     clearTowerScene();
+    clearShrineScene();
     clearTowerScene();
     this.buildings = { ...buildings };
   }
@@ -107,6 +110,7 @@ export class MonolithicStage2D {
     clearForgeScene();
     clearGuildScene();
     clearTowerScene();
+    clearShrineScene();
     this.tavernView = view === "exterior" ? "exterior" : "interior";
     this.tavernLvl = Math.max(0, Math.min(4, Number(tavernLvl) || 0));
     this.tavernHeroState = heroState || {};
@@ -121,6 +125,7 @@ export class MonolithicStage2D {
     clearTavernScene();
     clearGuildScene();
     clearTowerScene();
+    clearShrineScene();
     this.forgeLvl = Math.max(0, Math.min(4, Number(forgeLvl) || 0));
     ensureForgeScene(() => {
       this.lastFrameDraw = 0;
@@ -133,6 +138,7 @@ export class MonolithicStage2D {
     clearTavernScene();
     clearForgeScene();
     clearTowerScene();
+    clearShrineScene();
     this.guildLvl = Math.max(0, Math.min(4, Number(guildLvl) || 0));
     ensureGuildScene(() => {
       this.lastFrameDraw = 0;
@@ -145,8 +151,22 @@ export class MonolithicStage2D {
     clearTavernScene();
     clearForgeScene();
     clearGuildScene();
+    clearShrineScene();
     this.towerLvl = Math.max(0, Math.min(4, Number(towerLvl) || 0));
     ensureTowerScene(() => {
+      this.lastFrameDraw = 0;
+    });
+  }
+
+  setShrineMode(shrineLvl) {
+    this.mode = "shrine";
+    clearActiveRig();
+    clearTavernScene();
+    clearForgeScene();
+    clearGuildScene();
+    clearTowerScene();
+    this.shrineLvl = Math.max(0, Math.min(4, Number(shrineLvl) || 0));
+    ensureShrineScene(() => {
       this.lastFrameDraw = 0;
     });
   }
@@ -896,6 +916,22 @@ export class MonolithicStage2D {
         scene.draw(ctx, t, this.towerLvl);
         ctx.restore();
       }
+        } else if (this.mode === "shrine") {
+      ctx.fillStyle = "#08060c";
+      ctx.fillRect(0, 0, this.w, this.h);
+      const scene = getActiveShrineScene();
+      if (scene) {
+        const sc = Math.min(this.w / scene.w, this.h / scene.h);
+        const dw = scene.w * sc;
+        const dh = scene.h * sc;
+        const ox = (this.w - dw) * 0.5;
+        const oy = (this.h - dh) * 0.5;
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.scale(sc, sc);
+        scene.draw(ctx, t, this.shrineLvl);
+        ctx.restore();
+      }
     } else {
       const battleBg = this._getBattleBackdrop(this.actId);
       ctx.drawImage(battleBg, 0, 0, this.w, this.h);
@@ -932,7 +968,7 @@ export class MonolithicStage2D {
     }
 
     // Дрейфующие угольки / пыль (внутри Таверны свой живой свет и погода)
-    if (this.mode !== "tavern" && this.mode !== "forge" && this.mode !== "guild" && this.mode !== "tower") {
+    if (this.mode !== "tavern" && this.mode !== "forge" && this.mode !== "guild" && this.mode !== "tower" && this.mode !== "shrine") {
     const pCol = this.mode === "hub" ? "255,195,95" : this.actId === 2 ? "104,218,255" : this.actId === 3 ? "74,222,128" : this.actId === 5 ? "165,212,255" : this.actId === 6 ? (this.bossPhase2 ? "255,110,175" : "216,144,255") : "255,176,88";
     for (let i = 0; i < this.embers.length; i++) {
       const e = this.embers[i];

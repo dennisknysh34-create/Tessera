@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=23";
+import { MonolithicStage2D } from "./stage2d.js?v=24";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -490,6 +490,15 @@ const ui = {
   towerUpgradeBtn: document.getElementById("tower-upgrade-btn"),
   towerPerkStrip: document.getElementById("tower-perk-strip"),
 
+  shrineTopBar: document.getElementById("shrine-top-bar"),
+  shrineBackBtn: document.getElementById("shrine-back-btn"),
+  shrineLvlBadge: document.getElementById("shrine-lvl-badge"),
+  shrinePanel: document.getElementById("shrine-panel"),
+  shrineTitle: document.getElementById("shrine-title"),
+  shrineDesc: document.getElementById("shrine-desc"),
+  shrineUpgradeBtn: document.getElementById("shrine-upgrade-btn"),
+  shrinePerkStrip: document.getElementById("shrine-perk-strip"),
+
   battlePanel: document.getElementById("battle-panel"),
   rollPhaseBox: document.getElementById("roll-phase-box"),
   rollBtn: document.getElementById("roll-btn"),
@@ -631,6 +640,8 @@ function enterHub(reason = "boot") {
   ui.guildPanel.style.display = "none";
   ui.towerTopBar.style.display = "none";
   ui.towerPanel.style.display = "none";
+  ui.shrineTopBar.style.display = "none";
+  ui.shrinePanel.style.display = "none";
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
@@ -704,7 +715,7 @@ function renderHub() {
             <div class="hc-desc">${descText}</div>
           </div>
           <div class="hc-actions">
-            ${(b.id === "tavern" || b.id === "forge" || b.id === "guild" || b.id === "tower") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
+            ${(b.id === "tavern" || b.id === "forge" || b.id === "guild" || b.id === "tower" || b.id === "shrine") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
             <button class="build-btn" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costStr}</button>
           </div>
         </div>
@@ -797,6 +808,7 @@ ui.hubList.addEventListener("click", (e) => {
     else if (enterBtn.dataset.enterBldg === "forge") enterForge();
     else if (enterBtn.dataset.enterBldg === "guild") enterGuild();
     else if (enterBtn.dataset.enterBldg === "tower") enterTower();
+    else if (enterBtn.dataset.enterBldg === "shrine") enterShrine();
     return;
   }
 
@@ -929,6 +941,8 @@ function enterTavern(view = "interior") {
   ui.guildPanel.style.display = "none";
   ui.towerTopBar.style.display = "none";
   ui.towerPanel.style.display = "none";
+  ui.shrineTopBar.style.display = "none";
+  ui.shrinePanel.style.display = "none";
   ui.tavernTopBar.style.display = "flex";
   ui.tavernPanel.style.display = "flex";
 
@@ -1081,6 +1095,8 @@ function enterForge() {
   ui.guildPanel.style.display = "none";
   ui.towerTopBar.style.display = "none";
   ui.towerPanel.style.display = "none";
+  ui.shrineTopBar.style.display = "none";
+  ui.shrinePanel.style.display = "none";
   ui.forgeTopBar.style.display = "flex";
   ui.forgePanel.style.display = "flex";
 
@@ -1191,6 +1207,8 @@ function enterGuild() {
   ui.forgePanel.style.display = "none";
   ui.towerTopBar.style.display = "none";
   ui.towerPanel.style.display = "none";
+  ui.shrineTopBar.style.display = "none";
+  ui.shrinePanel.style.display = "none";
   ui.guildTopBar.style.display = "flex";
   ui.guildPanel.style.display = "flex";
 
@@ -1377,6 +1395,118 @@ ui.towerUpgradeBtn.addEventListener("click", () => {
   renderTower();
 });
 
+
+// =========================================================================
+// 6F. СВЯТИЛИЩЕ ФОКУСА — КАПИЩЕ ОБЕЛИСКА v1.0 / ПРОКАЧКА / ПЕРКИ
+// =========================================================================
+const SHRINE_TIER_NAMES = [
+  "Расколотый фундамент",
+  "Пробуждённый обелиск",
+  "Каменный алтарь",
+  "Рунные кольца",
+  "Око Концентрации"
+];
+
+function enterShrine() {
+  audio.unlock();
+  audio.haptic("light");
+  screenMode = "shrine";
+
+  ui.choiceModal.classList.remove("open");
+  arena.setVisible(false);
+  ui.arenaRoot.classList.remove("hub-mode");
+  ui.arenaRoot.classList.add("tavern-mode");
+  ui.hubHudRow.style.display = "flex";
+  ui.runHudRow.style.display = "none";
+  ui.enemyOverlay.style.display = "none";
+  ui.runRelicsStrip.style.display = "none";
+  ui.swipeHint.style.display = "none";
+  ui.hubPanel.style.display = "none";
+  ui.battlePanel.style.display = "none";
+  ui.tavernTopBar.style.display = "none";
+  ui.tavernPanel.style.display = "none";
+  ui.forgeTopBar.style.display = "none";
+  ui.forgePanel.style.display = "none";
+  ui.guildTopBar.style.display = "none";
+  ui.guildPanel.style.display = "none";
+  ui.towerTopBar.style.display = "none";
+  ui.towerPanel.style.display = "none";
+  ui.shrineTopBar.style.display = "flex";
+  ui.shrinePanel.style.display = "flex";
+
+  stage2d.setShrineMode(meta.buildings.shrine || 0);
+  requestAnimationFrame(() => stage2d.resize());
+  renderShrine();
+}
+
+function renderShrine() {
+  renderTopAudioButtons();
+  ui.hubStoneVal.textContent = String(meta.stone || 0);
+  ui.hubShardsVal.textContent = String(meta.shards || 0);
+
+  const b = BUILDING_BY_ID.shrine;
+  const lvl = meta.buildings.shrine || 0;
+  const maxed = lvl >= b.maxLvl;
+  const cost = maxed ? null : b.costs[lvl];
+  const canBuy = !maxed && (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
+
+  ui.shrineLvlBadge.textContent = `Ур. ${lvl}/${b.maxLvl}`;
+  ui.shrineTitle.textContent = SHRINE_TIER_NAMES[lvl] || b.name;
+  ui.shrineDesc.textContent = maxed
+    ? "Око Концентрации пробуждено: +15% Круг Силы, +1 старт. Фокус, лимит 7, 1-й навык боссу бесплатно и +1 Фокус при попадании!"
+    : b.tierDescs[lvl];
+
+  if (maxed) {
+    ui.shrineUpgradeBtn.textContent = "МАКС";
+    ui.shrineUpgradeBtn.disabled = true;
+  } else {
+    const parts = [];
+    if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
+    if (cost.shards > 0) parts.push(`${cost.shards}✦`);
+    ui.shrineUpgradeBtn.textContent = `▲ ${parts.join(" ")}`;
+    ui.shrineUpgradeBtn.disabled = !canBuy;
+  }
+
+  const perks = [
+    { req: 1, col: "#38bdf8", label: "+15% радиус Круга Силы" },
+    { req: 2, col: "#60a5fa", label: "+1 стартовый Фокус" },
+    { req: 3, col: "#a78bfa", label: "Макс. Фокус 7 • бесплатный навык на боссе" },
+    { req: 4, col: "#e0f2fe", label: "+1 Фокус за попадание в круг" }
+  ];
+  ui.shrinePerkStrip.innerHTML = perks.map((pk) => {
+    const on = lvl >= pk.req;
+    return `<div class="sh-perk-pill${on ? " on" : ""}"><span class="dot" style="background:${on ? pk.col : "#64748b"}"></span>${pk.label}${on ? "" : ` (Ур. ${pk.req})`}</div>`;
+  }).join("");
+
+  stage2d.setShrineMode(lvl);
+}
+
+ui.shrineBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  enterHub("shrine_back");
+});
+
+ui.shrineUpgradeBtn.addEventListener("click", () => {
+  audio.unlock();
+  const b = BUILDING_BY_ID.shrine;
+  const lvl = meta.buildings.shrine || 0;
+  if (lvl >= b.maxLvl) return;
+  const cost = b.costs[lvl];
+  if ((meta.stone || 0) < cost.stone || (meta.shards || 0) < cost.shards) return;
+
+  meta.stone -= cost.stone;
+  meta.shards -= cost.shards;
+  meta.buildings.shrine = lvl + 1;
+  storage.saveMeta(meta);
+
+  audio.playBuild();
+  stage2d.triggerBuildSparkle();
+  checkBuildAndRunAchievements();
+  if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
+  renderShrine();
+});
+
 // =========================================================================
 // 7. СОЗДАНИЕ И ЗАПУСК ЗАБЕГА
 // =========================================================================
@@ -1502,6 +1632,8 @@ function enterRunScreen() {
   ui.guildPanel.style.display = "none";
   ui.towerTopBar.style.display = "none";
   ui.towerPanel.style.display = "none";
+  ui.shrineTopBar.style.display = "none";
+  ui.shrinePanel.style.display = "none";
   ui.hubHudRow.style.display = "none";
   ui.runHudRow.style.display = "flex";
   ui.enemyOverlay.style.display = "block";
