@@ -118,9 +118,9 @@
     .enter-bldg-btn {
       padding: 7px 9px;
       border-radius: 8px;
-      border: 1px solid rgba(243, 205, 102, 0.65);
-      background: rgba(243, 205, 102, 0.16);
-      color: #fff3d1;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.05);
+      color: #d9ceb8;
       font-size: 11px;
       font-weight: 700;
       cursor: pointer;
@@ -728,6 +728,14 @@
       background: rgba(255, 255, 255, 0.035);
       color: #ede2cc;
     }
+    .hub-card.can-buy {
+      border-color: rgba(243, 205, 102, 0.56);
+      background: rgba(243, 205, 102, 0.075);
+    }
+    .hub-card.is-maxed {
+      border-color: rgba(110, 231, 183, 0.22);
+      background: rgba(255, 255, 255, 0.02);
+    }
     .class-card { cursor: pointer; }
     .class-card.selected {
       border-color: #f3cd66;
@@ -754,6 +762,7 @@
     .hc-title { font-size: 12px; font-weight: 700; }
     .hc-title span { font-size: 9.5px; color: #9c8f78; margin-left: 4px; }
     .hc-desc { font-size: 10.5px; color: #b8ad9a; margin-top: 2px; line-height: 1.24; }
+    .hc-next { color: #f3e3bd; font-weight: 700; }
     .build-btn {
       padding: 7px 9px;
       border-radius: 8px;
@@ -766,12 +775,31 @@
       cursor: pointer;
       flex-shrink: 0;
     }
+    .build-btn.ready-btn {
+      border-color: #f5c556;
+      background: linear-gradient(180deg, #6b4b1a, #3b260b);
+      color: #fff2c2;
+    }
     .build-btn.shard-btn {
       border-color: #c084fc;
       background: linear-gradient(180deg, #4c1d95, #2e1065);
       color: #f3e8ff;
     }
-    .build-btn:disabled { opacity: 0.34; cursor: default; }
+    .build-btn:disabled {
+      border-color: rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: #9c8f78;
+      opacity: 0.78;
+      cursor: default;
+    }
+    .build-btn.maxed-btn:disabled {
+      border-color: rgba(110, 231, 183, 0.30);
+      background: rgba(16, 185, 129, 0.10);
+      color: #86efac;
+      opacity: 0.85;
+    }
+    .cost-ok { color: #e2d6bf; }
+    .cost-lack { color: #fca5a5; }
     .seal-check {
       font-size: 10px;
       font-weight: 700;
@@ -1474,7 +1502,7 @@
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
       <div class="modal-tag">ПРАВИЛА</div>
-      <div class="modal-title">TESSERA v6.13</div>
+      <div class="modal-title">TESSERA v6.14</div>
       <div class="help-list">
         <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
         <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
@@ -1495,6 +1523,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=25"></script>
+  <script type="module" src="./js/game.js?v=26"></script>
 </body>
 </html>
