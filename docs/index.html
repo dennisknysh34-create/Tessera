@@ -261,6 +261,33 @@
       background: rgba(96, 165, 250, 0.12);
       color: #dbeafe;
     }
+    .sh-title-pill {
+      padding: 5px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(14, 11, 20, 0.84);
+      color: #bae6fd;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .sh-perk-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(255, 255, 255, 0.03);
+      color: #8f8574;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .sh-perk-pill.on {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.12);
+      color: #e0f2fe;
+    }
     #stage2d-canvas {
       position: absolute;
       inset: 0;
@@ -1280,6 +1307,12 @@
         <div class="tv-lvl-pill" id="tower-lvl-badge">Ур. 0/4</div>
       </div>
 
+      <div class="tavern-top-bar" id="shrine-top-bar">
+        <button class="tv-back-btn" id="shrine-back-btn">← Застава</button>
+        <div class="sh-title-pill">✦ Святилище Фокуса</div>
+        <div class="tv-lvl-pill" id="shrine-lvl-badge">Ур. 0/4</div>
+      </div>
+
       <div class="relics-strip" id="run-relics-strip"></div>
 
       <div class="enemy-overlay" id="enemy-overlay">
@@ -1376,6 +1409,18 @@
       <div class="tv-hero-strip" id="tower-perk-strip"></div>
     </div>
 
+    <!-- ПАНЕЛЬ СВЯТИЛИЩА ФОКУСА (КАПИЩЕ ОБЕЛИСКА v1.0 / ПРОКАЧКА / ПЕРКИ) -->
+    <div class="tavern-panel" id="shrine-panel">
+      <div class="tv-row">
+        <div class="tv-info">
+          <div class="tv-title" id="shrine-title" style="color:#38bdf8;">Святилище Фокуса</div>
+          <div class="tv-desc" id="shrine-desc">...</div>
+        </div>
+        <button class="build-btn" id="shrine-upgrade-btn">▲</button>
+      </div>
+      <div class="tv-hero-strip" id="shrine-perk-strip"></div>
+    </div>
+
     <!-- БОЕВАЯ ПАНЕЛЬ -->
     <div class="battle-panel" id="battle-panel">
       <div class="roll-phase-box" id="roll-phase-box">
@@ -1429,7 +1474,7 @@
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
       <div class="modal-tag">ПРАВИЛА</div>
-      <div class="modal-title">TESSERA v6.11</div>
+      <div class="modal-title">TESSERA v6.12</div>
       <div class="help-list">
         <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
         <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
@@ -1450,6 +1495,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=23"></script>
+  <script type="module" src="./js/game.js?v=24"></script>
 </body>
 </html>
