@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=22";
+import { MonolithicStage2D } from "./stage2d.js?v=23";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -481,6 +481,15 @@ const ui = {
   guildUpgradeBtn: document.getElementById("guild-upgrade-btn"),
   guildPerkStrip: document.getElementById("guild-perk-strip"),
 
+  towerTopBar: document.getElementById("tower-top-bar"),
+  towerBackBtn: document.getElementById("tower-back-btn"),
+  towerLvlBadge: document.getElementById("tower-lvl-badge"),
+  towerPanel: document.getElementById("tower-panel"),
+  towerTitle: document.getElementById("tower-title"),
+  towerDesc: document.getElementById("tower-desc"),
+  towerUpgradeBtn: document.getElementById("tower-upgrade-btn"),
+  towerPerkStrip: document.getElementById("tower-perk-strip"),
+
   battlePanel: document.getElementById("battle-panel"),
   rollPhaseBox: document.getElementById("roll-phase-box"),
   rollBtn: document.getElementById("roll-btn"),
@@ -620,6 +629,8 @@ function enterHub(reason = "boot") {
   ui.forgePanel.style.display = "none";
   ui.guildTopBar.style.display = "none";
   ui.guildPanel.style.display = "none";
+  ui.towerTopBar.style.display = "none";
+  ui.towerPanel.style.display = "none";
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
@@ -693,7 +704,7 @@ function renderHub() {
             <div class="hc-desc">${descText}</div>
           </div>
           <div class="hc-actions">
-            ${(b.id === "tavern" || b.id === "forge" || b.id === "guild") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
+            ${(b.id === "tavern" || b.id === "forge" || b.id === "guild" || b.id === "tower") ? `<button class="enter-bldg-btn" data-enter-bldg="${b.id}">Войти</button>` : ""}
             <button class="build-btn" data-build="${b.id}" ${canBuy ? "" : "disabled"}>${costStr}</button>
           </div>
         </div>
@@ -738,7 +749,7 @@ function renderHub() {
       const wonMark = meta.wonClasses.includes(c.id) ? " 🏆" : "";
       const lockMsg = c.needVictory
         ? "Откроется после 1-й полной победы (все 6 Актов)!"
-        : `Откроется на ур. ${c.guildLvl} Гильдии Авантюристов.`;
+        : `Откроется на ур. ${c.guildLvl} Ротонды Испытаний.`;
       return `
         <button class="hub-card class-card${selected ? " selected" : ""}" data-cls="${c.id}" ${unlocked ? "" : "disabled"}>
           <div class="hc-icon" style="border-color:${c.accent}77;color:${c.accent}">🎲</div>
@@ -785,6 +796,7 @@ ui.hubList.addEventListener("click", (e) => {
     if (enterBtn.dataset.enterBldg === "tavern") enterTavern("interior");
     else if (enterBtn.dataset.enterBldg === "forge") enterForge();
     else if (enterBtn.dataset.enterBldg === "guild") enterGuild();
+    else if (enterBtn.dataset.enterBldg === "tower") enterTower();
     return;
   }
 
@@ -915,6 +927,8 @@ function enterTavern(view = "interior") {
   ui.forgePanel.style.display = "none";
   ui.guildTopBar.style.display = "none";
   ui.guildPanel.style.display = "none";
+  ui.towerTopBar.style.display = "none";
+  ui.towerPanel.style.display = "none";
   ui.tavernTopBar.style.display = "flex";
   ui.tavernPanel.style.display = "flex";
 
@@ -1065,6 +1079,8 @@ function enterForge() {
   ui.tavernPanel.style.display = "none";
   ui.guildTopBar.style.display = "none";
   ui.guildPanel.style.display = "none";
+  ui.towerTopBar.style.display = "none";
+  ui.towerPanel.style.display = "none";
   ui.forgeTopBar.style.display = "flex";
   ui.forgePanel.style.display = "flex";
 
@@ -1173,6 +1189,8 @@ function enterGuild() {
   ui.tavernPanel.style.display = "none";
   ui.forgeTopBar.style.display = "none";
   ui.forgePanel.style.display = "none";
+  ui.towerTopBar.style.display = "none";
+  ui.towerPanel.style.display = "none";
   ui.guildTopBar.style.display = "flex";
   ui.guildPanel.style.display = "flex";
 
@@ -1247,6 +1265,116 @@ ui.guildUpgradeBtn.addEventListener("click", () => {
   checkBuildAndRunAchievements();
   if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
   renderGuild();
+});
+
+
+// =========================================================================
+// 6E. СТОРОЖЕВАЯ БАШНЯ — ДОЗОР РУБЕЖЕЙ v3.1 / ПРОКАЧКА / КОСТИ И РАЗВЕДКА
+// =========================================================================
+const TOWER_TIER_NAMES = [
+  "Заброшенный фундамент",
+  "Деревянная вышка",
+  "Каменная башня",
+  "Укреплённый дозор",
+  "Цитадель Дозора"
+];
+
+function enterTower() {
+  audio.unlock();
+  audio.haptic("light");
+  screenMode = "tower";
+
+  ui.choiceModal.classList.remove("open");
+  arena.setVisible(false);
+  ui.arenaRoot.classList.remove("hub-mode");
+  ui.arenaRoot.classList.add("tavern-mode");
+  ui.hubHudRow.style.display = "flex";
+  ui.runHudRow.style.display = "none";
+  ui.enemyOverlay.style.display = "none";
+  ui.runRelicsStrip.style.display = "none";
+  ui.swipeHint.style.display = "none";
+  ui.hubPanel.style.display = "none";
+  ui.battlePanel.style.display = "none";
+  ui.tavernTopBar.style.display = "none";
+  ui.tavernPanel.style.display = "none";
+  ui.forgeTopBar.style.display = "none";
+  ui.forgePanel.style.display = "none";
+  ui.guildTopBar.style.display = "none";
+  ui.guildPanel.style.display = "none";
+  ui.towerTopBar.style.display = "flex";
+  ui.towerPanel.style.display = "flex";
+
+  stage2d.setTowerMode(meta.buildings.tower || 0);
+  requestAnimationFrame(() => stage2d.resize());
+  renderTower();
+}
+
+function renderTower() {
+  renderTopAudioButtons();
+  ui.hubStoneVal.textContent = String(meta.stone || 0);
+  ui.hubShardsVal.textContent = String(meta.shards || 0);
+
+  const b = BUILDING_BY_ID.tower;
+  const lvl = meta.buildings.tower || 0;
+  const maxed = lvl >= b.maxLvl;
+  const cost = maxed ? null : b.costs[lvl];
+  const canBuy = !maxed && (meta.stone || 0) >= cost.stone && (meta.shards || 0) >= cost.shards;
+
+  ui.towerLvlBadge.textContent = `Ур. ${lvl}/${b.maxLvl}`;
+  ui.towerTitle.textContent = TOWER_TIER_NAMES[lvl] || b.name;
+  ui.towerDesc.textContent = maxed
+    ? "Цитадель Дозора завершена: открыты кости d4, d8, d10 и d12, а развилки всегда предлагают 3 пути!"
+    : b.tierDescs[lvl];
+
+  if (maxed) {
+    ui.towerUpgradeBtn.textContent = "МАКС";
+    ui.towerUpgradeBtn.disabled = true;
+  } else {
+    const parts = [];
+    if (cost.stone > 0) parts.push(`${cost.stone}🪨`);
+    if (cost.shards > 0) parts.push(`${cost.shards}✦`);
+    ui.towerUpgradeBtn.textContent = `▲ ${parts.join(" ")}`;
+    ui.towerUpgradeBtn.disabled = !canBuy;
+  }
+
+  const perks = [
+    { req: 1, col: "#60a5fa", label: "Кости d4 и d8 в забегах" },
+    { req: 2, col: "#facc15", label: "3 пути на развилках" },
+    { req: 3, col: "#c084fc", label: "Кости d10 в забегах" },
+    { req: 4, col: "#f43f5e", label: "Кости d12 в забегах" }
+  ];
+  ui.towerPerkStrip.innerHTML = perks.map((pk) => {
+    const on = lvl >= pk.req;
+    return `<div class="tw-perk-pill${on ? " on" : ""}"><span class="dot" style="background:${on ? pk.col : "#64748b"}"></span>${pk.label}${on ? "" : ` (Ур. ${pk.req})`}</div>`;
+  }).join("");
+
+  stage2d.setTowerMode(lvl);
+}
+
+ui.towerBackBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  enterHub("tower_back");
+});
+
+ui.towerUpgradeBtn.addEventListener("click", () => {
+  audio.unlock();
+  const b = BUILDING_BY_ID.tower;
+  const lvl = meta.buildings.tower || 0;
+  if (lvl >= b.maxLvl) return;
+  const cost = b.costs[lvl];
+  if ((meta.stone || 0) < cost.stone || (meta.shards || 0) < cost.shards) return;
+
+  meta.stone -= cost.stone;
+  meta.shards -= cost.shards;
+  meta.buildings.tower = lvl + 1;
+  storage.saveMeta(meta);
+
+  audio.playBuild();
+  stage2d.triggerBuildSparkle();
+  checkBuildAndRunAchievements();
+  if (b.dmBuild && b.dmBuild[lvl]) dm.say(b.dmBuild[lvl], "hype", true);
+  renderTower();
 });
 
 // =========================================================================
@@ -1372,6 +1500,8 @@ function enterRunScreen() {
   ui.forgePanel.style.display = "none";
   ui.guildTopBar.style.display = "none";
   ui.guildPanel.style.display = "none";
+  ui.towerTopBar.style.display = "none";
+  ui.towerPanel.style.display = "none";
   ui.hubHudRow.style.display = "none";
   ui.runHudRow.style.display = "flex";
   ui.enemyOverlay.style.display = "block";
