@@ -359,7 +359,7 @@
       right: 8px;
       z-index: 7;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 5px;
       pointer-events: none;
@@ -370,6 +370,10 @@
       gap: 4px;
       flex-wrap: wrap;
       pointer-events: auto;
+    }
+    .hud-right {
+      flex-wrap: nowrap;
+      flex-shrink: 0;
     }
     .pill {
       display: flex;
@@ -436,9 +440,12 @@
     }
     .enemy-title-box {
       position: absolute;
-      top: 36px;
-      left: 74px;
-      right: 74px;
+      top: 38px;
+      left: 68px;
+      right: 68px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       text-align: center;
       text-shadow: 0 2px 6px #000;
     }
@@ -1192,6 +1199,21 @@
       gap: 6px;
     }
 
+    .camp-sec-title {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: #a89c86;
+      margin-top: 2px;
+      padding-bottom: 2px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .camp-sec-title.merchant {
+      color: #f3cd66;
+      margin-top: 6px;
+      border-bottom-color: rgba(243, 205, 102, 0.22);
+    }
     .camp-branch-box {
       padding: 9px;
       border-radius: 10px;
@@ -1353,7 +1375,7 @@
         <div class="enemy-attacks" id="enemy-attacks"></div>
       </div>
 
-      <div id="swipe-hint" style="display:none;">Свайпни по плитам перед врагом • Круг даёт +1 Фокус</div>
+      <div id="swipe-hint" style="display:none;">Свайпни по плитам перед врагом • Круг даёт до +2 Фокуса</div>
       <div id="toast-box"></div>
     </div>
 
@@ -1502,7 +1524,7 @@
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
       <div class="modal-tag">ПРАВИЛА</div>
-      <div class="modal-title">TESSERA v6.14</div>
+      <div class="modal-title">TESSERA v6.15</div>
       <div class="help-list">
         <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
         <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
@@ -1514,15 +1536,31 @@
     </div>
   </div>
 
-  <div id="err-box" style="display:none;position:fixed;inset:12px;top:auto;z-index:999;background:#2a0b10;border:1px solid #ff6b6b;color:#ffd6d6;padding:10px 12px;border-radius:10px;font-size:12px;word-break:break-word;"></div>
+  <div id="err-box" style="display:none;position:fixed;inset:12px;top:auto;z-index:999;background:#2a0b10;border:1px solid #ff6b6b;color:#ffd6d6;padding:9px 12px;border-radius:10px;font-size:12px;word-break:break-word;align-items:center;justify-content:space-between;gap:10px;">
+    <span id="err-text"></span>
+    <button id="err-close" style="background:rgba(255,255,255,0.12);border:1px solid #ff6b6b;color:#ffd6d6;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0;">✕</button>
+  </div>
   <script>
+    let errTimer = null;
+    const hideErr = () => {
+      const el = document.getElementById("err-box");
+      if (el) el.style.display = "none";
+      clearTimeout(errTimer);
+    };
     const showErr = (msg) => {
       const el = document.getElementById("err-box");
-      if (el) { el.style.display = "block"; el.textContent = "Ошибка: " + msg; }
+      const tx = document.getElementById("err-text");
+      if (el && tx) {
+        tx.textContent = "Ошибка: " + msg;
+        el.style.display = "flex";
+        clearTimeout(errTimer);
+        errTimer = setTimeout(hideErr, 8000);
+      }
     };
+    document.getElementById("err-close").addEventListener("click", hideErr);
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=26"></script>
+  <script type="module" src="./js/game.js?v=27"></script>
 </body>
 </html>
