@@ -1,6 +1,6 @@
 import {
   INK, bakePart, disposeParts, drawPart, withBone,
-  gradV, gradR, inkShape, drawInkHatch, drawRimStroke, drawGlowEye, attackCurve
+  gradV, gradL, gradR, inkShape, drawInkHatch, drawRimStroke, drawGlowEye, attackCurve
 } from "../artKit.js?v=14";
 
 export function createRig() {
