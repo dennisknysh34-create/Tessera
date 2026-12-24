@@ -41,8 +41,8 @@ export const MATERIAL_META = {
     name: "Обсидиан", branch: "heavy", tier: 2, forgeLvl: 3,
     swatch: "#1c1c29", ink: "#ffd86e", inkStroke: "#040407", sparkColor: 0xffb845,
     next: ["meteor"],
-    tag: "Пробитие II",
-    desc: "Пробивает до 2 слоёв Брони сразу + даёт +2 к «Сумме» и +1 к Щиту."
+    tag: "Пробитие I+",
+    desc: "Пробивает 1 слой Брони + даёт +2 к «Сумме» и +1 к Щиту."
   },
   meteor: {
     name: "Метеорит", branch: "heavy", tier: 3, forgeLvl: 4,
@@ -288,7 +288,7 @@ export const BUILDINGS = [
     dmBuild: [
       "Кузница ожила! Железо, Янтарь и Кварц теперь в деле.",
       "Одна кость сразу с закалкой со старта — не ломает баланс, но даёт уверенность.",
-      "Обсидиан, Рубин и Эфир открыты! Вот теперь можно крошить двойную броню.",
+      "Обсидиан, Рубин и Эфир открыты! Крепкое усиление перед глубокими актами.",
       "Горн Богов полыхает! Метеорит, Гелиотроп и Астрал — боссы уже пишут жалобы."
     ]
   },
@@ -319,7 +319,7 @@ export const BUILDINGS = [
   },
   {
     id: "guild",
-    name: "Гильдия Авантюристов",
+    name: "Ротонда Испытаний",
     icon: "⚔",
     accent: "#facc15",
     maxLvl: 4,
@@ -424,28 +424,28 @@ export const SEALS = [
     name: "Печать Ярости",
     icon: "🔥",
     bonusPct: 25,
-    desc: "Враги бьют на +25% больнее; на Элитах и Боссах открытая атака наносит минимум 1 урон сквозь Щит."
+    desc: "Враги бьют на +35% больнее; на Элитах и Боссах открытая атака пробивает минимум 2 урона сквозь Щит."
   },
   {
     id: "seal_armor",
     name: "Печать Панциря",
     icon: "🛡",
     bonusPct: 30,
-    desc: "Элиты, Боссы и мобы Акта IV+ получают +1 слой Брони и +Акт к слотам «Сумма»."
+    desc: "Элиты, Боссы и мобы Акта IV+ получают +1 слой Брони на 2 слота и +Акт×2 к слотам «Сумма»."
   },
   {
     id: "seal_cold",
     name: "Печать Стужи",
     icon: "❄",
     bonusPct: 35,
-    desc: "Костры лечат на 40% меньше, кап Фокуса −1, а Ярость врагов растёт вдвое быстрее."
+    desc: "Костры лечат на 50% меньше, кап Фокуса −1, а Ярость врагов растёт со 2-го хода (+2/ход)."
   },
   {
     id: "seal_master",
     name: "Печать Мастера",
     icon: "👁",
     bonusPct: 45,
-    desc: "Боссы с Акта III получают доп. атаку, а неиспользованные «1» в руке на Элитах/Боссах наносят 1 урон тебе!"
+    desc: "Боссы с Акта III получают доп. атаку с Бронёй (Элиты с Акта IV — без), а неиспользованные «1» на Элитах/Боссах ранят тебя!"
   }
 ];
 
@@ -584,31 +584,31 @@ export const ENEMIES = {
     mobs: [
       {
         key: "skeleton", name: "Скелет-страж", color: "#cbd5e1",
-        slots:   [{ kind: "min", v: 5, armor: 1 }, { kind: "odd", v: 0, armor: 0 }, { kind: "sum", v: 9, armor: 0 }],
+        slots:   [{ kind: "min", v: 5, armor: 1 }, { kind: "odd", v: 0, armor: 0 }, { kind: "sum", v: 10, armor: 0 }],
         attacks: [{ kind: "min", v: 5, dmg: 4, armor: 0 }, { kind: "max", v: 3, dmg: 2, armor: 0 }]
       },
       {
         key: "spider", name: "Склеповый паук", color: "#818cf8",
-        slots:   [{ kind: "range", lo: 2, hi: 4, armor: 0 }, { kind: "min", v: 5, armor: 1 }, { kind: "sum", v: 9, armor: 0 }],
+        slots:   [{ kind: "range", lo: 2, hi: 4, armor: 0 }, { kind: "min", v: 5, armor: 1 }, { kind: "sum", v: 10, armor: 0 }],
         attacks: [{ kind: "min", v: 5, dmg: 4, armor: 0 }, { kind: "odd", v: 0, dmg: 2, armor: 0 }]
       },
       {
         key: "ghoul", name: "Упырь катакомб", color: "#38bdf8",
-        slots:   [{ kind: "min", v: 4, armor: 1 }, { kind: "max", v: 3, armor: 0 }, { kind: "sum", v: 10, armor: 0 }],
+        slots:   [{ kind: "min", v: 4, armor: 1 }, { kind: "max", v: 3, armor: 0 }, { kind: "sum", v: 11, armor: 0 }],
         attacks: [{ kind: "even", v: 0, dmg: 4, armor: 0 }, { kind: "max", v: 3, dmg: 2, armor: 0 }]
       }
     ],
     elites: [
       {
         key: "necro", name: "Тёмный некромант", color: "#a78bfa", isElite: true,
-        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "even", v: 0, armor: 0 }, { kind: "sum", v: 12, armor: 0 }],
+        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "even", v: 0, armor: 0 }, { kind: "sum", v: 13, armor: 0 }],
         attacks: [{ kind: "min", v: 5, dmg: 5, armor: 1 }, { kind: "odd", v: 0, dmg: 3, armor: 0 }]
       }
     ],
     boss: {
       key: "boss_knight", name: "Костяной Рыцарь", color: "#38bdf8", isBoss: true,
       trait: "Каждый ход поднимает +1 Броню на свой открытый слот",
-      slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "range", lo: 2, hi: 4, armor: 1 }, { kind: "odd", v: 0, armor: 0 }, { kind: "sum", v: 15, armor: 0 }],
+      slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "range", lo: 2, hi: 4, armor: 1 }, { kind: "odd", v: 0, armor: 0 }, { kind: "sum", v: 16, armor: 0 }],
       attacks: [{ kind: "min", v: 6, dmg: 6, armor: 1 }, { kind: "even", v: 0, dmg: 4, armor: 0 }]
     }
   },
@@ -616,124 +616,124 @@ export const ENEMIES = {
     mobs: [
       {
         key: "bog_dead", name: "Болотный мертвец", color: "#4ade80",
-        slots:   [{ kind: "min", v: 5, armor: 1 }, { kind: "range", lo: 3, hi: 5, armor: 1 }, { kind: "sum", v: 12, armor: 0 }],
-        attacks: [{ kind: "min", v: 5, dmg: 5, armor: 1 }, { kind: "odd", v: 0, dmg: 3, armor: 0 }]
+        slots:   [{ kind: "min", v: 5, armor: 1 }, { kind: "range", lo: 3, hi: 5, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 14, armor: 0 }],
+        attacks: [{ kind: "min", v: 5, dmg: 6, armor: 1 }, { kind: "odd", v: 0, dmg: 4, armor: 0 }]
       },
       {
         key: "leech", name: "Пиявка-кровосос", color: "#fb7185",
-        slots:   [{ kind: "max", v: 3, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "sum", v: 11, armor: 0 }],
-        attacks: [{ kind: "even", v: 0, dmg: 5, armor: 1 }, { kind: "max", v: 3, dmg: 3, armor: 0 }]
+        slots:   [{ kind: "max", v: 3, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 13, armor: 0 }],
+        attacks: [{ kind: "even", v: 0, dmg: 6, armor: 1 }, { kind: "max", v: 3, dmg: 4, armor: 0 }]
       },
       {
         key: "swamp_troll", name: "Топкий тролль", color: "#34d399",
-        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "min", v: 4, armor: 1 }, { kind: "sum", v: 13, armor: 0 }],
-        attacks: [{ kind: "min", v: 5, dmg: 5, armor: 1 }, { kind: "odd", v: 0, dmg: 3, armor: 0 }]
+        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "min", v: 4, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 15, armor: 0 }],
+        attacks: [{ kind: "min", v: 5, dmg: 6, armor: 1 }, { kind: "odd", v: 0, dmg: 4, armor: 0 }]
       }
     ],
     elites: [
       {
         key: "bog_witch", name: "Ведьма Трясины", color: "#a3e635", isElite: true,
-        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "max", v: 3, armor: 0 }, { kind: "sum", v: 15, armor: 0 }],
-        attacks: [{ kind: "min", v: 6, dmg: 6, armor: 1 }, { kind: "even", v: 0, dmg: 4, armor: 1 }]
+        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "max", v: 3, armor: 0 }, { kind: "sum", v: 17, armor: 0 }],
+        attacks: [{ kind: "min", v: 6, dmg: 7, armor: 1 }, { kind: "even", v: 0, dmg: 5, armor: 1 }]
       }
     ],
     boss: {
       key: "boss_swamp", name: "Владыка Болот", color: "#10b981", isBoss: true,
       trait: "Регенерация тины: +3 к «Сумме» в конце хода",
-      slots:   [{ kind: "min", v: 6, armor: 2 }, { kind: "min", v: 5, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 18, armor: 0 }],
-      attacks: [{ kind: "min", v: 6, dmg: 7, armor: 1 }, { kind: "range", lo: 3, hi: 5, dmg: 5, armor: 1 }]
+      slots:   [{ kind: "min", v: 6, armor: 2 }, { kind: "min", v: 5, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "min", v: 6, armor: 1 }, { kind: "sum", v: 21, armor: 0 }],
+      attacks: [{ kind: "min", v: 6, dmg: 8, armor: 1 }, { kind: "range", lo: 3, hi: 5, dmg: 6, armor: 1 }]
     }
   },
   4: {
     mobs: [
       {
         key: "orc", name: "Орк-рудокоп", color: "#fb923c",
-        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "sum", v: 14, armor: 0 }],
-        attacks: [{ kind: "min", v: 6, dmg: 6, armor: 1 }, { kind: "even", v: 0, dmg: 4, armor: 0 }]
+        slots:   [{ kind: "min", v: 6, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "sum", v: 17, armor: 0 }],
+        attacks: [{ kind: "min", v: 6, dmg: 7, armor: 1 }, { kind: "even", v: 0, dmg: 5, armor: 0 }]
       },
       {
         key: "armor", name: "Живые латы", color: "#f59e0b",
-        slots:   [{ kind: "min", v: 6, armor: 2 }, { kind: "max", v: 3, armor: 1 }, { kind: "sum", v: 14, armor: 0 }],
-        attacks: [{ kind: "min", v: 6, dmg: 6, armor: 1 }, { kind: "odd", v: 0, dmg: 4, armor: 0 }]
+        slots:   [{ kind: "min", v: 6, armor: 2 }, { kind: "max", v: 3, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "sum", v: 17, armor: 0 }],
+        attacks: [{ kind: "min", v: 6, dmg: 7, armor: 1 }, { kind: "odd", v: 0, dmg: 5, armor: 0 }]
       },
       {
         key: "golem", name: "Рунный голем", color: "#ef4444",
-        slots:   [{ kind: "min", v: 7, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 16, armor: 0 }],
-        attacks: [{ kind: "min", v: 6, dmg: 6, armor: 1 }, { kind: "even", v: 0, dmg: 4, armor: 1 }]
+        slots:   [{ kind: "min", v: 7, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "min", v: 5, armor: 1 }, { kind: "sum", v: 19, armor: 0 }],
+        attacks: [{ kind: "min", v: 6, dmg: 7, armor: 1 }, { kind: "even", v: 0, dmg: 5, armor: 1 }]
       }
     ],
     elites: [
       {
         key: "wyvern", name: "Пепельный виверн", color: "#ef4444", isElite: true,
-        slots:   [{ kind: "min", v: 7, armor: 2 }, { kind: "min", v: 5, armor: 1 }, { kind: "max", v: 3, armor: 0 }, { kind: "sum", v: 18, armor: 0 }],
-        attacks: [{ kind: "min", v: 7, dmg: 7, armor: 1 }, { kind: "odd", v: 0, dmg: 5, armor: 1 }, { kind: "even", v: 0, dmg: 3, armor: 0 }]
+        slots:   [{ kind: "min", v: 7, armor: 2 }, { kind: "min", v: 5, armor: 1 }, { kind: "max", v: 3, armor: 0 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 22, armor: 0 }],
+        attacks: [{ kind: "min", v: 7, dmg: 8, armor: 1 }, { kind: "odd", v: 0, dmg: 6, armor: 1 }, { kind: "even", v: 0, dmg: 4, armor: 0 }]
       }
     ],
     boss: {
       key: "boss_dragon", name: "Алый Дракон", color: "#ef4444", isBoss: true,
       trait: "Жар: сжигает 1 перенесённый Фокус и бьёт в 3 захода!",
-      slots:   [{ kind: "min", v: 7, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "range", lo: 3, hi: 5, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "sum", v: 22, armor: 0 }],
-      attacks: [{ kind: "min", v: 7, dmg: 8, armor: 2 }, { kind: "min", v: 5, dmg: 5, armor: 1 }, { kind: "odd", v: 0, dmg: 3, armor: 0 }]
+      slots:   [{ kind: "min", v: 7, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "range", lo: 3, hi: 5, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "min", v: 6, armor: 1 }, { kind: "sum", v: 26, armor: 0 }],
+      attacks: [{ kind: "min", v: 7, dmg: 9, armor: 2 }, { kind: "min", v: 5, dmg: 6, armor: 1 }, { kind: "odd", v: 0, dmg: 4, armor: 0 }]
     }
   },
   5: {
     mobs: [
       {
         key: "frost_templar", name: "Ледяной храмовник", color: "#60a5fa",
-        slots:   [{ kind: "min", v: 7, armor: 2 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 16, armor: 0 }],
-        attacks: [{ kind: "min", v: 7, dmg: 7, armor: 1 }, { kind: "odd", v: 0, dmg: 4, armor: 1 }]
+        slots:   [{ kind: "min", v: 7, armor: 2 }, { kind: "even", v: 0, armor: 1 }, { kind: "min", v: 6, armor: 1 }, { kind: "sum", v: 20, armor: 0 }],
+        attacks: [{ kind: "min", v: 7, dmg: 9, armor: 1 }, { kind: "odd", v: 0, dmg: 6, armor: 1 }]
       },
       {
         key: "crystal_harpy", name: "Хрустальная гарпия", color: "#67e8f9",
-        slots:   [{ kind: "min", v: 7, armor: 1 }, { kind: "max", v: 3, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "sum", v: 16, armor: 0 }],
-        attacks: [{ kind: "min", v: 7, dmg: 7, armor: 1 }, { kind: "even", v: 0, dmg: 4, armor: 1 }]
+        slots:   [{ kind: "min", v: 7, armor: 1 }, { kind: "max", v: 3, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "min", v: 6, armor: 1 }, { kind: "sum", v: 20, armor: 0 }],
+        attacks: [{ kind: "min", v: 7, dmg: 9, armor: 1 }, { kind: "even", v: 0, dmg: 6, armor: 1 }]
       },
       {
         key: "mirror_acolyte", name: "Зеркальный послушник", color: "#a78bfa",
-        slots:   [{ kind: "min", v: 6, armor: 2 }, { kind: "range", lo: 3, hi: 5, armor: 1 }, { kind: "sum", v: 17, armor: 0 }],
-        attacks: [{ kind: "min", v: 7, dmg: 7, armor: 1 }, { kind: "odd", v: 0, dmg: 5, armor: 0 }]
+        slots:   [{ kind: "min", v: 6, armor: 2 }, { kind: "range", lo: 3, hi: 5, armor: 1 }, { kind: "min", v: 6, armor: 1 }, { kind: "sum", v: 21, armor: 0 }],
+        attacks: [{ kind: "min", v: 7, dmg: 9, armor: 1 }, { kind: "odd", v: 0, dmg: 7, armor: 0 }]
       }
     ],
     elites: [
       {
         key: "frost_inquisitor", name: "Инквизитор Инея", color: "#38bdf8", isElite: true,
-        slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "max", v: 3, armor: 1 }, { kind: "sum", v: 20, armor: 0 }],
-        attacks: [{ kind: "min", v: 8, dmg: 8, armor: 2 }, { kind: "min", v: 5, dmg: 5, armor: 1 }, { kind: "even", v: 0, dmg: 3, armor: 0 }]
+        slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "max", v: 3, armor: 1 }, { kind: "min", v: 7, armor: 1 }, { kind: "sum", v: 25, armor: 0 }],
+        attacks: [{ kind: "min", v: 8, dmg: 10, armor: 2 }, { kind: "min", v: 5, dmg: 7, armor: 1 }, { kind: "even", v: 0, dmg: 5, armor: 0 }]
       }
     ],
     boss: {
       key: "boss_archbishop", name: "Архиепископ Пустоты", color: "#818cf8", isBoss: true,
       trait: "Ледяная печать: раз в 2 хода усиливает Броню слота",
-      slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 7, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "sum", v: 25, armor: 0 }],
-      attacks: [{ kind: "min", v: 8, dmg: 8, armor: 2 }, { kind: "min", v: 6, dmg: 6, armor: 1 }, { kind: "odd", v: 0, dmg: 4, armor: 1 }]
+      slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 7, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "even", v: 0, armor: 1 }, { kind: "min", v: 7, armor: 2 }, { kind: "sum", v: 31, armor: 0 }],
+      attacks: [{ kind: "min", v: 8, dmg: 10, armor: 2 }, { kind: "min", v: 6, dmg: 8, armor: 1 }, { kind: "odd", v: 0, dmg: 6, armor: 1 }]
     }
   },
   6: {
     mobs: [
       {
         key: "eye", name: "Карандашный Набросок", color: "#e879f9",
-        slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "sum", v: 19, armor: 0 }],
-        attacks: [{ kind: "min", v: 8, dmg: 8, armor: 2 }, { kind: "min", v: 5, dmg: 5, armor: 1 }]
+        slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 6, armor: 1 }, { kind: "odd", v: 0, armor: 1 }, { kind: "min", v: 7, armor: 2 }, { kind: "sum", v: 25, armor: 0 }],
+        attacks: [{ kind: "min", v: 8, dmg: 10, armor: 2 }, { kind: "min", v: 5, dmg: 7, armor: 1 }]
       },
       {
         key: "wraith", name: "Смятый Черновик", color: "#38bdf8",
-        slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "even", v: 0, armor: 1 }, { kind: "max", v: 3, armor: 1 }, { kind: "sum", v: 19, armor: 0 }],
-        attacks: [{ kind: "min", v: 8, dmg: 8, armor: 2 }, { kind: "min", v: 6, dmg: 5, armor: 1 }]
+        slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "even", v: 0, armor: 1 }, { kind: "max", v: 3, armor: 1 }, { kind: "min", v: 7, armor: 2 }, { kind: "sum", v: 25, armor: 0 }],
+        attacks: [{ kind: "min", v: 8, dmg: 10, armor: 2 }, { kind: "min", v: 6, dmg: 7, armor: 1 }]
       }
     ],
     elites: [
       {
         key: "boss_mage", name: "Хранитель Правил", color: "#c084fc", isElite: true,
-        slots:   [{ kind: "min", v: 9, armor: 2 }, { kind: "min", v: 7, armor: 2 }, { kind: "max", v: 3, armor: 1 }, { kind: "sum", v: 24, armor: 0 }],
-        attacks: [{ kind: "min", v: 9, dmg: 9, armor: 2 }, { kind: "min", v: 6, dmg: 6, armor: 1 }, { kind: "odd", v: 0, dmg: 4, armor: 1 }]
+        slots:   [{ kind: "min", v: 9, armor: 2 }, { kind: "min", v: 7, armor: 2 }, { kind: "max", v: 3, armor: 1 }, { kind: "min", v: 8, armor: 2 }, { kind: "sum", v: 31, armor: 0 }],
+        attacks: [{ kind: "min", v: 9, dmg: 11, armor: 2 }, { kind: "min", v: 6, dmg: 8, armor: 1 }, { kind: "odd", v: 0, dmg: 6, armor: 1 }]
       }
     ],
     boss: {
       key: "boss_architect", name: "Рука Мастера", color: "#e879f9", isBoss: true,
       hasPhase2: true,
       trait: "Фаза I • Двойной панцирь и Право Вето",
-      slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 7, armor: 2 }, { kind: "max", v: 3, armor: 1 }, { kind: "sum", v: 22, armor: 0 }],
-      attacks: [{ kind: "min", v: 9, dmg: 9, armor: 2 }, { kind: "min", v: 6, dmg: 6, armor: 1 }]
+      slots:   [{ kind: "min", v: 8, armor: 2 }, { kind: "min", v: 7, armor: 2 }, { kind: "max", v: 3, armor: 1 }, { kind: "min", v: 7, armor: 2 }, { kind: "sum", v: 29, armor: 0 }],
+      attacks: [{ kind: "min", v: 9, dmg: 11, armor: 2 }, { kind: "min", v: 6, dmg: 8, armor: 1 }]
     }
   }
 };
@@ -747,12 +747,13 @@ export const FINAL_BOSS_PHASE2 = {
     { kind: "min", v: 8, armor: 2 },
     { kind: "even", v: 0, armor: 1 },
     { kind: "odd", v: 0, armor: 1 },
-    { kind: "sum", v: 26, armor: 0 }
+    { kind: "min", v: 8, armor: 2 },
+    { kind: "sum", v: 34, armor: 0 }
   ],
   attacks: [
-    { kind: "min", v: 9, dmg: 10, armor: 2 },
-    { kind: "min", v: 7, dmg: 7, armor: 2 },
-    { kind: "even", v: 0, dmg: 4, armor: 0 }
+    { kind: "min", v: 9, dmg: 12, armor: 2 },
+    { kind: "min", v: 7, dmg: 9, armor: 2 },
+    { kind: "even", v: 0, dmg: 6, armor: 0 }
   ]
 };
 
@@ -763,7 +764,7 @@ export const RUN_EVENTS = [
     title: "Подпольный стол гоблинов",
     dm: "В углу коридора трое гоблинов катают крапленые кости на перевёрнутом щите. «Сыграешь на удачу?»",
     choices: [
-      { label: "Поставить 20 золота", desc: "65% — выиграть +55🪙 и +4🪨 • 35% — уйти ни с чем", kind: "gamble", risk: true },
+      { label: "Поставить 20 золота", desc: "65% — забрать +35🪙 чистыми и +4🪨 • 35% — потерять 20🪙", kind: "gamble", risk: true },
       { label: "Забрать брошенный камень", desc: "Надёжно получить +4 Камня Руин 🪨 в Заставу", kind: "safe_stone", risk: false }
     ]
   },

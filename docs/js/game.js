@@ -1,7 +1,7 @@
 import { AudioEngine } from "./audio.js?v=13";
 import { StorageManager } from "./storage.js?v=13";
 import { ArenaScene3D } from "./arenaScene.js?v=13";
-import { MonolithicStage2D } from "./stage2d.js?v=26";
+import { MonolithicStage2D } from "./stage2d.js?v=27";
 import {
   MAX_DICE,
   MAX_SPECIAL_SKILLS,
@@ -29,7 +29,7 @@ import {
   DM_LINES,
   getActMeta,
   pickNonRepeat
-} from "./content.js?v=13";
+} from "./content.js?v=27";
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
@@ -208,13 +208,24 @@ class DungeonMasterUI {
     );
     if (this.lockedByPriority && this.current) {
       this.queue.push(...norm);
+      if (this.queue.length > 4) this.queue = this.queue.slice(-4);
       this.barEl.classList.add("has-more");
       this._updateBadge();
     } else {
       const first = norm.shift();
-      this.queue = norm;
+      this.queue = norm.slice(-4);
       this._startItem(first);
     }
+  }
+
+  clear() {
+    clearInterval(this.typeTimer);
+    this.typeTimer = null;
+    this.queue = [];
+    this.current = null;
+    this.lockedByPriority = false;
+    this.barEl.classList.remove("has-more");
+    this._updateBadge();
   }
 
   say(text, mood = "narrative", priority = false) {
@@ -263,10 +274,10 @@ class DungeonMasterUI {
 // =========================================================================
 function buildSlotsArray(templates, actId, extraArmor, isEliteOrBoss) {
   const ea = extraArmor && (isEliteOrBoss || actId >= 4) ? 1 : 0;
-  const sumAdd = extraArmor ? actId : 0;
+  const sumAdd = extraArmor ? actId * 2 : 0;
   return templates.map((s, idx) => {
     const baseArmor = s.armor || 0;
-    const addA = ea && idx === 1 && s.kind !== "sum" ? 1 : 0;
+    const addA = ea && (idx === 0 || idx === 1) && s.kind !== "sum" ? 1 : 0;
     const vSum = s.kind === "sum" ? s.v + sumAdd : (s.v || 0);
     return {
       idx,
@@ -282,9 +293,10 @@ function buildSlotsArray(templates, actId, extraArmor, isEliteOrBoss) {
 }
 
 function buildAttackSlots(templates, turnNum, seals) {
-  const dmgMul = seals.includes("seal_dmg") ? 1.25 : 1.0;
+  const dmgMul = seals.includes("seal_dmg") ? 1.35 : 1.0;
+  const furyStart = seals.includes("seal_cold") ? 1 : 2;
   const furyStep = seals.includes("seal_cold") ? 2 : 1;
-  const fury = Math.max(0, turnNum - 2) * furyStep;
+  const fury = Math.max(0, turnNum - furyStart) * furyStep;
   return templates.map((a, idx) => ({
     idx,
     kind: a.kind,
@@ -301,8 +313,12 @@ function cloneEnemy(template, actId, seals) {
   const extraArmor = seals.includes("seal_armor");
   const isEB = !!(template.isElite || template.isBoss);
   const atkTemplates = template.attacks.map((a) => ({ ...a }));
-  if (seals.includes("seal_master") && template.isBoss && actId >= 3) {
-    atkTemplates.push({ kind: "even", v: 0, dmg: 4, armor: 0 });
+  if (seals.includes("seal_master")) {
+    if (template.isBoss && actId >= 3) {
+      atkTemplates.push({ kind: "even", v: 0, dmg: 4 + Math.floor(actId / 2), armor: 1 });
+    } else if (template.isElite && actId >= 4) {
+      atkTemplates.push({ kind: "odd", v: 0, dmg: 4, armor: 0 });
+    }
   }
   return {
     key: template.key,
@@ -357,8 +373,8 @@ function canDieHitSlot(die, slot, enemy) {
 
 function getDieArmorPierce(die, relics, altar) {
   if (!die) return 0;
-  if (die.type === "d36" || die.material === "obsidian" || die.material === "meteor" || die.tempered) return 2;
-  if (die.material === "iron" || die.splitPierce) return 1;
+  if (die.type === "d36" || die.material === "meteor" || die.tempered) return 2;
+  if (die.material === "iron" || die.material === "obsidian" || die.splitPierce) return 1;
   if (die.value >= 6 && (relics.includes("heavy_gloves") || altar.steel === "a")) return 1;
   return 0;
 }
@@ -389,8 +405,11 @@ function normalizeRun(raw) {
     actCampsCount: 0,
     lastRoomKind: "mob",
     seenEventIds: [],
+    campShopBought: [],
+    campShopRelic: null,
     ...raw,
-    seenEventIds: Array.isArray(raw.seenEventIds) ? [...raw.seenEventIds] : []
+    seenEventIds: Array.isArray(raw.seenEventIds) ? [...raw.seenEventIds] : [],
+    campShopBought: Array.isArray(raw.campShopBought) ? [...raw.campShopBought] : []
   };
 }
 
@@ -642,12 +661,13 @@ const HUB_MAX_SUMMARIES = {
   tavern: "Все бонусы активны: +8 Макс. ХП, 80 золота, +2 щита, исцеление у костра.",
   forge:  "Все бонусы активны: ковка до Тира III, железная кость со старта, -20% цены.",
   guild:  "Все бонусы активны: все классы, Печати, +1 реролл, +1 реликвия, +20% 🪨 и ✦.",
-  tower:  "Все бонусы активны: кости d4, d8, d10 и d12, всегда 3 пути на развилках.",
-  shrine: "Все бонусы активны: +15% круг, +1 старт. Фокус, лимит 7, +1 Фокус за попадание."
+  tower:  "Все бонусы активны: кости d4–d20, 4D Тессеракт и всегда 3 пути на развилках.",
+  shrine: "Все бонусы активны: +15% круг, 2 базовых Фокуса, лимит 7, 1-й навык боссу бесплатно и +1 Фокус в 1-й ход."
 };
 
 function enterHub(reason = "boot") {
   screenMode = "hub";
+  dm.clear();
   ui.choiceModal.classList.remove("open");
   arena.setVisible(false);
   stage2d.setHubMode(meta.buildings, getHubUpgradeFlags());
@@ -742,7 +762,7 @@ function renderHub() {
         <div class="${cardCls}">
           <div class="hc-icon" style="border-color:${b.accent}${canBuy ? "cc" : "55"}">${b.icon}</div>
           <div class="hc-info">
-            <div class="hc-title" style="color:${b.accent}">${b.id === "guild" ? "Ротонда Испытаний" : b.name} <span>ур. ${lvl}/${b.maxLvl}</span></div>
+            <div class="hc-title" style="color:${b.accent}">${b.name} <span>ур. ${lvl}/${b.maxLvl}</span></div>
             <div class="hc-desc">${descHtml}</div>
           </div>
           <div class="hc-actions">
@@ -1375,7 +1395,7 @@ function renderTower() {
   ui.towerLvlBadge.textContent = `Ур. ${lvl}/${b.maxLvl}`;
   ui.towerTitle.textContent = TOWER_TIER_NAMES[lvl] || b.name;
   ui.towerDesc.textContent = maxed
-    ? "Цитадель Дозора завершена: открыты кости d4, d8, d10 и d12, а развилки всегда предлагают 3 пути!"
+    ? "Цитадель Дозора завершена: открыты кости d4–d20 и запретный 4D Тессеракт, а развилки всегда предлагают 3 пути!"
     : b.tierDescs[lvl];
 
   if (maxed) {
@@ -1390,10 +1410,10 @@ function renderTower() {
   }
 
   const perks = [
-    { req: 1, col: "#60a5fa", label: "Кости d4 и d8 в забегах" },
-    { req: 2, col: "#facc15", label: "3 пути на развилках" },
-    { req: 3, col: "#c084fc", label: "Кости d10 в забегах" },
-    { req: 4, col: "#f43f5e", label: "Кости d12 в забегах" }
+    { req: 1, col: "#60a5fa", label: "Кости d4 и d8" },
+    { req: 2, col: "#facc15", label: "d10, d12 и 3 пути на развилках" },
+    { req: 3, col: "#c084fc", label: "Могучий d20" },
+    { req: 4, col: "#e879f9", label: "Запретный 4D Тессеракт" }
   ];
   ui.towerPerkStrip.innerHTML = perks.map((pk) => {
     const on = lvl >= pk.req;
@@ -1487,7 +1507,7 @@ function renderShrine() {
   ui.shrineLvlBadge.textContent = `Ур. ${lvl}/${b.maxLvl}`;
   ui.shrineTitle.textContent = SHRINE_TIER_NAMES[lvl] || b.name;
   ui.shrineDesc.textContent = maxed
-    ? "Око Концентрации пробуждено: +15% Круг Силы, +1 старт. Фокус, лимит 7, 1-й навык боссу бесплатно и +1 Фокус при попадании!"
+    ? "Око Концентрации пробуждено: +15% Круг Силы, 2 базовых Фокуса, лимит 7, 1-й навык боссу бесплатно и +1 Фокус на 1-й ход каждого боя!"
     : b.tierDescs[lvl];
 
   if (maxed) {
@@ -1503,9 +1523,9 @@ function renderShrine() {
 
   const perks = [
     { req: 1, col: "#38bdf8", label: "+15% радиус Круга Силы" },
-    { req: 2, col: "#60a5fa", label: "+1 стартовый Фокус" },
-    { req: 3, col: "#a78bfa", label: "Макс. Фокус 7 • бесплатный навык на боссе" },
-    { req: 4, col: "#e0f2fe", label: "+1 Фокус за попадание в круг" }
+    { req: 2, col: "#60a5fa", label: "2 базовых Фокуса каждый ход" },
+    { req: 3, col: "#a78bfa", label: "Макс. Фокус 7 • 1-й навык боссу 0✦" },
+    { req: 4, col: "#e0f2fe", label: "+1 Фокус на 1-й ход каждого боя" }
   ];
   ui.shrinePerkStrip.innerHTML = perks.map((pk) => {
     const on = lvl >= pk.req;
@@ -1603,6 +1623,8 @@ function startNewRun() {
     riskEventsTaken: 0,
     campPicksLeft: 1,
     campUsedActions: [],
+    campShopBought: [],
+    campShopRelic: null,
     turnNum: 1,
     nextDieId,
     nextSplitGroup: 1,
@@ -1693,6 +1715,7 @@ function pickEnemyForRoom(actId, kind) {
 }
 
 function enterBattleRoom(roomKind = "mob", isActStart = false) {
+  dm.clear();
   enterRunScreen();
   ui.choiceModal.classList.remove("open");
 
@@ -1835,6 +1858,7 @@ function handleBattleRollComplete(outcomes) {
   let ones = 0;
   let hasMax = false;
   let allInRune = outcomes.length >= 3;
+  let runeFocusHits = 0;
   let quartzTriggered = false;
   let luckyOneDone = false;
   let altarOneDone = false;
@@ -1842,7 +1866,7 @@ function handleBattleRollComplete(outcomes) {
 
   run.hand = outcomes.map((o, i) => {
     if (o.inRune) {
-      focusGain += 1;
+      runeFocusHits += 1;
       if (o.material === "quartz" && !quartzTriggered) {
         focusGain += 1;
         quartzTriggered = true;
@@ -1881,6 +1905,9 @@ function handleBattleRollComplete(outcomes) {
       splitGroup: 0
     };
   });
+
+  // Лимит Фокуса от Круга Силы: до +2✦ за бросок (бонус Кварца идёт сверх лимита)
+  focusGain += Math.min(2, runeFocusHits);
 
   // Ачивки на бросок
   if (ones >= 3) unlockAchievement("cursed_table");
@@ -2216,7 +2243,7 @@ function triggerFinalBossPhase2() {
   const extraArmor = run.seals.includes("seal_armor");
   const atkTemplates = FINAL_BOSS_PHASE2.attacks.map((a) => ({ ...a }));
   if (run.seals.includes("seal_master")) {
-    atkTemplates.push({ kind: "odd", v: 0, dmg: 4, armor: 0 });
+    atkTemplates.push({ kind: "odd", v: 0, dmg: 5, armor: 1 });
   }
 
   run.enemy.inPhase2 = true;
@@ -2285,9 +2312,9 @@ function getProjectedNetDamage() {
   const raw = getIncomingThreat();
   const blocked = Math.min(raw, run.shield || 0);
   let net = Math.max(0, raw - blocked);
-  // Печать Ярости (I): на Элитах/Боссах открытая атака пробивает минимум 1 урон сквозь Щит!
+  // Печать Ярости (I): на Элитах/Боссах открытая атака пробивает минимум 2 урона сквозь Щит!
   if (raw > 0 && net === 0 && run.seals.includes("seal_dmg") && run.enemy && (run.enemy.isBoss || run.enemy.isElite)) {
-    net = 1;
+    net = Math.min(raw, 2);
   }
   // Печать Мастера (IV): неиспользованные «1» в руке на Элитах/Боссах ранят игрока!
   if (run.seals.includes("seal_master") && run.enemy && (run.enemy.isBoss || run.enemy.isElite)) {
@@ -2487,9 +2514,9 @@ function buildRewardOptions(isBoss, isElite) {
     });
   }
 
-  // 1. Реликвия
+  // 1. Реликвия (100% на Элитах и Боссах, 18% на обычных мобах — золото и Привал ценятся!)
   const availRelics = RELICS.filter((r) => !run.relics.includes(r.id));
-  if (availRelics.length > 0) {
+  if (availRelics.length > 0 && (isBoss || isElite || Math.random() < 0.18)) {
     const r = availRelics[Math.floor(Math.random() * availRelics.length)];
     opts.push({
       tag: isBoss || isElite ? "РЕДКАЯ РЕЛИКВИЯ" : "РЕЛИКВИЯ",
@@ -2503,20 +2530,25 @@ function buildRewardOptions(isBoss, isElite) {
     });
   }
 
-  // 2. Огранка граней (по уровню Башни; 4D Тессеракт — макс. 1 за забег и с Акта 4+!)
+  // 2. Огранка граней (приоритет старшим костям: d20 → 4D Тессеракт больше не блокируется d6!)
   const unlockedTypes = getUnlockedDiceTypes(meta);
   const has4D = run.dice.some((d) => d.type === "d36");
   const faceOrder = ["d6", "d8", "d10", "d12", "d20", "d36"];
-  const upgradeable = run.dice.find((d) => {
-    const ci = faceOrder.indexOf(d.type);
-    if (ci < 0 || ci >= faceOrder.length - 1) return false;
-    const nxt = faceOrder[ci + 1];
-    if (!unlockedTypes.includes(nxt)) return false;
-    if (nxt === "d36" && (has4D || run.act < 4 || !(isBoss || isElite))) return false;
-    return true;
-  });
-  if (upgradeable) {
-    const nxt = faceOrder[faceOrder.indexOf(upgradeable.type) + 1];
+  const upgradeCands = run.dice
+    .map((d) => {
+      const ci = faceOrder.indexOf(d.type);
+      if (ci < 0 || ci >= faceOrder.length - 1) return null;
+      const nxt = faceOrder[ci + 1];
+      if (!unlockedTypes.includes(nxt)) return null;
+      if (nxt === "d36" && (has4D || run.act < 4 || !(isBoss || isElite))) return null;
+      return { die: d, ci, nxt };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.ci - a.ci);
+
+  const bestUp = upgradeCands.length > 0 ? upgradeCands[0] : null;
+  if (bestUp && (isBoss || isElite || bestUp.nxt === "d36" || Math.random() < 0.50)) {
+    const { die: upgradeable, nxt } = bestUp;
     opts.push({
       tag: nxt === "d36" ? "ЗАПРЕТНАЯ ОГРАНКА" : "ОГРАНКА КОСТИ",
       title: `${DICE_META[upgradeable.type].label} → ${DICE_META[nxt].label}`,
@@ -2527,7 +2559,7 @@ function buildRewardOptions(isBoss, isElite) {
         upgradeable.type = nxt;
       }
     });
-  } else if (unlockedTypes.includes("d4") && !run.dice.some((d) => d.type === "d4") && Math.random() < 0.35) {
+  } else if (unlockedTypes.includes("d4") && !run.dice.some((d) => d.type === "d4") && Math.random() < 0.30) {
     const target = run.dice.find((d) => d.type === "d6");
     if (target) {
       opts.push({
@@ -2543,28 +2575,9 @@ function buildRewardOptions(isBoss, isElite) {
     }
   }
 
-  // 3. Перековка материала (по уровню Кузницы) ИЛИ Спецнавык (в 3 отдельных слота, НЕ затирая +1/-1!)
-  const maxMatTier = getUnlockedMatTier(meta);
-  const reforgeCand = run.dice.find((d) => {
-    const nexts = (MATERIAL_META[d.material] && MATERIAL_META[d.material].next) || [];
-    return nexts.some((nk) => (MATERIAL_META[nk].tier || 0) <= maxMatTier);
-  });
+  // 3. Спецнавык (в 3 отдельных слота, НЕ затирая +1/-1! Перековка материалов — у Торговца на Привале и в Событиях)
   const availSpecs = Object.keys(SPECIAL_SKILLS).filter((sid) => !run.specials.includes(sid));
-
-  if (opts.length < 3 && reforgeCand && (availSpecs.length === 0 || Math.random() < 0.55)) {
-    const validNext = MATERIAL_META[reforgeCand.material].next.filter((nk) => MATERIAL_META[nk].tier <= maxMatTier);
-    const targetMat = validNext[Math.floor(Math.random() * validNext.length)];
-    const tm = MATERIAL_META[targetMat];
-    opts.push({
-      tag: `ПЕРЕКОВКА (ТИР ${tm.tier})`,
-      title: `${DICE_META[reforgeCand.type].label} → ${tm.name}`,
-      desc: tm.desc,
-      accent: tm.swatch === "#1c1c29" ? "#ffd86e" : tm.swatch,
-      apply: () => {
-        reforgeCand.material = targetMat;
-      }
-    });
-  } else if (opts.length < 3 && availSpecs.length > 0) {
+  if (opts.length < 3 && availSpecs.length > 0) {
     const sid = availSpecs[Math.floor(Math.random() * availSpecs.length)];
     const sk = SPECIAL_SKILLS[sid];
     const willReplace = run.specials.length >= MAX_SPECIAL_SKILLS;
@@ -2677,7 +2690,7 @@ function openRoomForkModal() {
 
   const R_MOB   = { kind: "mob",   tag: "БОЙ",     title: "⚔ Обычная стычка",   desc: "Золото, Камень Руин и выбор награды.", accent: "#e2b258" };
   const R_ELITE = { kind: "elite", tag: "РИСК",    title: "💀 Элитный враг",    desc: "Сложный бой, но падают Осколки ✦ и редкие награды!", accent: "#f87171" };
-  const R_CAMP  = { kind: "camp",  tag: "ПРИВАЛ",  title: "🔥 Костёр и Кузня",  desc: "Восстановить ХП или перековать кость за золото.", accent: "#6ee7b7" };
+  const R_CAMP  = { kind: "camp",  tag: "ПРИВАЛ",  title: "🔥 Костёр и Торговец", desc: "Отдых у огня + Странствующий Торговец за золото.", accent: "#6ee7b7" };
   const R_EVENT = { kind: "event", tag: "ЗАГАДКА", title: "❓ Встреча Мастера", desc: "Короткое D&D-событие с выбором.", accent: "#c084fc" };
 
   const count = (meta.buildings.tower || 0) >= 2 ? 3 : 2;
@@ -2737,6 +2750,11 @@ function openRoomForkModal() {
         run.phase = "CAMP";
         run.campPicksLeft = meta.altar.fates === "b" ? 2 : 1;
         run.campUsedActions = [];
+        run.campShopBought = [];
+        const unownedRelics = RELICS.filter((r) => !run.relics.includes(r.id));
+        run.campShopRelic = unownedRelics.length > 0
+          ? unownedRelics[Math.floor(Math.random() * unownedRelics.length)].id
+          : null;
         storage.saveRun(run);
         openCampModal();
       } else {
@@ -2754,65 +2772,135 @@ function openRoomForkModal() {
 }
 
 function finishCampAction(actionKey) {
+  if (!Array.isArray(run.campUsedActions)) run.campUsedActions = [];
   run.campUsedActions.push(actionKey);
   run.campPicksLeft = Math.max(0, (run.campPicksLeft || 1) - 1);
   checkBuildAndRunAchievements();
-  if (run.campPicksLeft > 0) {
-    storage.saveRun(run);
-    openCampModal();
-  } else {
-    proceedAfterRoom();
-  }
+  storage.saveRun(run);
+  openCampModal();
+}
+
+function finishCampPurchase(shopKey) {
+  if (!Array.isArray(run.campShopBought)) run.campShopBought = [];
+  run.campShopBought.push(shopKey);
+  checkBuildAndRunAchievements();
+  storage.saveRun(run);
+  openCampModal();
 }
 
 function openCampModal() {
-  const coldMul = run.seals.includes("seal_cold") ? 0.60 : 1.0;
+  const coldMul = run.seals.includes("seal_cold") ? 0.50 : 1.0;
   const healAmt = Math.max(2, Math.round((5 + ((meta.buildings.tavern || 0) >= 1 ? 1 : 0)) * coldMul));
   const maxTier = getUnlockedMatTier(meta);
   const discount = (meta.buildings.forge || 0) >= 4 ? 0.8 : 1.0;
   const used = run.campUsedActions || [];
+  const bought = run.campShopBought || [];
+  const picksLeft = run.campPicksLeft || 0;
 
-  ui.choiceTag.textContent = run.campPicksLeft > 1 ? "ПРИВАЛ • ВЫБЕРИ 2 ДЕЙСТВИЯ" : "ПРИВАЛ В ПОДЗЕМЕЛЬЕ";
-  ui.choiceTitle.textContent = "Костёр и Полевая Кузня";
+  ui.choiceTag.textContent = picksLeft > 1 ? "ПРИВАЛ • 2 ДЕЙСТВИЯ КОСТРА" : "ПРИВАЛ В ПОДЗЕМЕЛЬЕ";
+  ui.choiceTitle.textContent = "Костёр и Торговец";
   ui.choiceSub.textContent = `ХП: ${run.hp}/${run.maxHp} • Золото: ${run.gold} 🪙`;
 
   ui.choiceList.innerHTML = "";
 
-  // 1. Отдых у костра
-  if (!used.includes("heal")) {
-    const healBtn = document.createElement("button");
-    healBtn.className = "modal-card";
-    healBtn.style.borderColor = "#6ee7b777";
-    healBtn.innerHTML = `
-      <div class="mc-tag" style="color:#6ee7b7">ОТДЫХ</div>
-      <div class="mc-title">🔥 Перевести дух (+${healAmt} ❤️)</div>
-      <div class="mc-desc">Восстанавливает здоровье и даёт +1 Фокус на начало следующего боя.</div>
-    `;
-    healBtn.addEventListener("click", () => {
-      audio.unlock();
-      audio.playBuild();
-      run.hp = Math.min(run.maxHp, run.hp + healAmt);
-      run.healedAtCamp = true;
-      run.bonusNextFocus = (run.bonusNextFocus || 0) + 1;
-      dm.say("Перевели дух у огня — пора двигаться дальше.", "narrative", false);
-      finishCampAction("heal");
-    });
-    ui.choiceList.appendChild(healBtn);
+  // --- СЕКЦИЯ 1: КОСТЁР (бесплатное действие отдыха или добычи) ---
+  const campHdr = document.createElement("div");
+  campHdr.className = "camp-sec-title";
+  campHdr.textContent = picksLeft > 0
+    ? `🔥 КОСТЁР (${picksLeft === 2 ? "выбери 2 действия" : "выбери 1 действие"})`
+    : "🔥 КОСТЁР (отдых завершён)";
+  ui.choiceList.appendChild(campHdr);
+
+  if (picksLeft > 0) {
+    if (!used.includes("heal")) {
+      const healBtn = document.createElement("button");
+      healBtn.className = "modal-card";
+      healBtn.style.borderColor = "#6ee7b777";
+      healBtn.innerHTML = `
+        <div class="mc-tag" style="color:#6ee7b7">ОТДЫХ</div>
+        <div class="mc-title">🔥 Перевести дух (+${healAmt} ❤️)</div>
+        <div class="mc-desc">Восстанавливает здоровье и даёт +1 Фокус на начало следующего боя.</div>
+      `;
+      healBtn.addEventListener("click", () => {
+        audio.unlock();
+        audio.playBuild();
+        run.hp = Math.min(run.maxHp, run.hp + healAmt);
+        run.healedAtCamp = true;
+        run.bonusNextFocus = (run.bonusNextFocus || 0) + 1;
+        dm.say("Перевели дух у огня — можно заглянуть к торговцу или двигаться дальше.", "narrative", false);
+        finishCampAction("heal");
+      });
+      ui.choiceList.appendChild(healBtn);
+    }
+
+    if (!used.includes("mine")) {
+      const mineBtn = document.createElement("button");
+      mineBtn.className = "modal-card";
+      mineBtn.style.borderColor = "#94a3b866";
+      mineBtn.innerHTML = `
+        <div class="mc-tag" style="color:#cbd5e1">ДОБЫЧА ДЛЯ ЗАСТАВЫ</div>
+        <div class="mc-title">🪨 Разобрать кладку (+6 Камня)</div>
+        <div class="mc-desc">Надёжный вклад в отстройку Заставы.</div>
+      `;
+      mineBtn.addEventListener("click", () => {
+        audio.unlock();
+        audio.playSlotBreak(false);
+        run.earnedStone += 6;
+        finishCampAction("mine");
+      });
+      ui.choiceList.appendChild(mineBtn);
+    }
   }
 
-  // 2. Полевая перековка кости (разветвление на 3 ветки для Дуба или повышение тира!)
-  if (!used.includes("reforge")) {
-    const woodDie = run.dice.find((d) => d.material === "wood");
+  // --- СЕКЦИЯ 2: СТРАНСТВУЮЩИЙ ТОРГОВЕЦ (за золото 🪙, НЕ тратит действие Костра!) ---
+  const shopHdr = document.createElement("div");
+  shopHdr.className = "camp-sec-title merchant";
+  shopHdr.textContent = discount < 1
+    ? "🧳 СТРАНСТВУЮЩИЙ ТОРГОВЕЦ (скидка −20% от Кузни)"
+    : "🧳 СТРАНСТВУЮЩИЙ ТОРГОВЕЦ (не тратит отдых)";
+  ui.choiceList.appendChild(shopHdr);
+
+  let shopItemsShown = 0;
+
+  // 2A. Полевая перековка материала (1 раз за привал)
+  if (!bought.includes("reforge") && maxTier >= 1) {
     const nextUpDie = run.dice.find((d) => {
       const nx = (MATERIAL_META[d.material] && MATERIAL_META[d.material].next) || [];
       return nx.length === 1 && MATERIAL_META[nx[0]].tier <= maxTier;
     });
+    const woodDie = run.dice.find((d) => d.material === "wood");
 
-    if (maxTier >= 1 && woodDie) {
-      const cost = Math.round(25 * discount);
+    if (nextUpDie) {
+      const nextKey = MATERIAL_META[nextUpDie.material].next[0];
+      const tm = MATERIAL_META[nextKey];
+      const cost = Math.round((tm.tier === 3 ? 90 : 55) * discount);
+      const b = document.createElement("button");
+      b.className = "modal-card";
+      b.disabled = run.gold < cost;
+      b.style.borderColor = "#facc1577";
+      b.innerHTML = `
+        <div class="mc-tag" style="color:#facc15">КОВКА ТИРА ${tm.tier} • ${cost} 🪙</div>
+        <div class="mc-title">⚒ ${DICE_META[nextUpDie.type].label} ${MATERIAL_META[nextUpDie.material].name} → ${tm.name}</div>
+        <div class="mc-desc">${tm.desc}</div>
+      `;
+      b.addEventListener("click", () => {
+        if (run.gold < cost) return;
+        audio.unlock();
+        audio.playBuild();
+        run.gold -= cost;
+        nextUpDie.material = nextKey;
+        dm.say(`Серьёзная вещь — ${tm.name}! ${tm.desc}`, "awe", true);
+        finishCampPurchase("reforge");
+      });
+      ui.choiceList.appendChild(b);
+      shopItemsShown++;
+    }
+
+    if (woodDie) {
+      const cost = Math.round(30 * discount);
       const box = document.createElement("div");
       box.className = "camp-branch-box";
-      box.innerHTML = `<div class="mc-tag" style="color:#fb923c">ПЕРЕКОВАТЬ ${DICE_META[woodDie.type].label} (ДУБ) ЗА ${cost} 🪙</div>`;
+      box.innerHTML = `<div class="mc-tag" style="color:#fb923c">ПЕРЕКОВАТЬ ${DICE_META[woodDie.type].label} (ДУБ) • ${cost} 🪙</div>`;
       const grid = document.createElement("div");
       grid.className = "branch-grid";
       ["iron", "amber", "quartz"].forEach((mk) => {
@@ -2833,65 +2921,108 @@ function openCampModal() {
           run.gold -= cost;
           woodDie.material = mk;
           dm.say(`Перековал в ${tm.name}! ${tm.desc}`, "hype", true);
-          finishCampAction("reforge");
+          finishCampPurchase("reforge");
         });
         grid.appendChild(b);
       });
       box.appendChild(grid);
       ui.choiceList.appendChild(box);
-    } else if (nextUpDie) {
-      const nextKey = MATERIAL_META[nextUpDie.material].next[0];
-      const tm = MATERIAL_META[nextKey];
-      const cost = Math.round((tm.tier === 3 ? 60 : 38) * discount);
-      const b = document.createElement("button");
-      b.className = "modal-card";
-      b.disabled = run.gold < cost;
-      b.style.borderColor = "#facc1577";
-      b.innerHTML = `
-        <div class="mc-tag" style="color:#facc15">КОВКА ТИРА ${tm.tier} (${cost} 🪙)</div>
-        <div class="mc-title">⚒ ${MATERIAL_META[nextUpDie.material].name} → ${tm.name}</div>
-        <div class="mc-desc">${tm.desc}</div>
+      shopItemsShown++;
+    }
+  }
+
+  // 2B. Огранка кости за золото (1 раз за привал, до d20 по уровню Башни)
+  if (!bought.includes("facet")) {
+    const unlocked = getUnlockedDiceTypes(meta);
+    const order = ["d6", "d8", "d10", "d12", "d20"];
+    const cand = run.dice.find((d) => {
+      const ci = order.indexOf(d.type);
+      return ci >= 0 && ci < order.length - 1 && unlocked.includes(order[ci + 1]);
+    });
+    if (cand) {
+      const nxt = order[order.indexOf(cand.type) + 1];
+      const cost = Math.round(40 * discount);
+      const fb = document.createElement("button");
+      fb.className = "modal-card";
+      fb.disabled = run.gold < cost;
+      fb.style.borderColor = "#c084fc77";
+      fb.innerHTML = `
+        <div class="mc-tag" style="color:#c084fc">ОГРАНКА МАСТЕРА • ${cost} 🪙</div>
+        <div class="mc-title">🎲 ${DICE_META[cand.type].label} → ${DICE_META[nxt].label}</div>
+        <div class="mc-desc">${DICE_META[nxt].desc}</div>
       `;
-      b.addEventListener("click", () => {
+      fb.addEventListener("click", () => {
         if (run.gold < cost) return;
         audio.unlock();
         audio.playBuild();
         run.gold -= cost;
-        nextUpDie.material = nextKey;
-        dm.say(`Серьёзная вещь — ${tm.name}! ${tm.desc}`, "awe", true);
-        finishCampAction("reforge");
+        cand.type = nxt;
+        run.tookNonD6 = true;
+        dm.say(`Торговец отточил грани: кость стала ${DICE_META[nxt].label}!`, "hype", true);
+        finishCampPurchase("facet");
       });
-      ui.choiceList.appendChild(b);
+      ui.choiceList.appendChild(fb);
+      shopItemsShown++;
     }
   }
 
-  // 3. Разобрать старую кладку на Камень Руин
-  if (!used.includes("mine")) {
-    const mineBtn = document.createElement("button");
-    mineBtn.className = "modal-card";
-    mineBtn.style.borderColor = "#94a3b866";
-    mineBtn.innerHTML = `
-      <div class="mc-tag" style="color:#cbd5e1">ДОБЫЧА ДЛЯ ЗАСТАВЫ</div>
-      <div class="mc-title">🪨 Разобрать кладку (+6 Камня)</div>
-      <div class="mc-desc">Надёжный вклад в отстройку Заставы.</div>
-    `;
-    mineBtn.addEventListener("click", () => {
-      audio.unlock();
-      audio.playSlotBreak(false);
-      run.earnedStone += 6;
-      finishCampAction("mine");
-    });
-    ui.choiceList.appendChild(mineBtn);
+  // 2C. Редкая Реликвия Странствующего Торговца (115🪙, -20% от Кузницы Ур. 4, 1 раз за привал)
+  if (!bought.includes("relic")) {
+    let merchRel = run.campShopRelic ? RELIC_BY_ID[run.campShopRelic] : null;
+    if (merchRel && run.relics.includes(merchRel.id)) merchRel = null;
+    if (!merchRel) {
+      const avail = RELICS.filter((r) => !run.relics.includes(r.id));
+      if (avail.length > 0) {
+        merchRel = avail[Math.floor(Math.random() * avail.length)];
+        run.campShopRelic = merchRel.id;
+      }
+    }
+    if (merchRel) {
+      const cost = Math.round(115 * discount);
+      const rb = document.createElement("button");
+      rb.className = "modal-card";
+      rb.disabled = run.gold < cost;
+      rb.style.borderColor = `${merchRel.color}88`;
+      rb.innerHTML = `
+        <div class="mc-tag" style="color:${merchRel.color}">ТОВАР ТОРГОВЦА • ${cost} 🪙</div>
+        <div class="mc-title">◈ ${merchRel.name}</div>
+        <div class="mc-desc">${merchRel.desc}</div>
+      `;
+      rb.addEventListener("click", () => {
+        if (run.gold < cost) return;
+        audio.unlock();
+        audio.playBuild();
+        run.gold -= cost;
+        run.relics.push(merchRel.id);
+        arena.setRuneRadiusScale(getRuneScale(meta, run.relics));
+        dm.say(`Удачная сделка! Реликвия «${merchRel.name}» теперь твоя.`, "awe", true);
+        finishCampPurchase("relic");
+      });
+      ui.choiceList.appendChild(rb);
+      shopItemsShown++;
+    }
+  }
+
+  if (shopItemsShown === 0) {
+    const emptyNote = document.createElement("div");
+    emptyNote.className = "mc-desc";
+    emptyNote.style.textAlign = "center";
+    emptyNote.textContent = "Лавка торговца пуста — всё нужное уже куплено.";
+    ui.choiceList.appendChild(emptyNote);
   }
 
   ui.choiceFooter.innerHTML = "";
-  if (used.length > 0) {
-    const leaveBtn = document.createElement("button");
-    leaveBtn.className = "sec-btn";
-    leaveBtn.textContent = "Идти дальше ▶";
-    leaveBtn.addEventListener("click", () => proceedAfterRoom());
-    ui.choiceFooter.appendChild(leaveBtn);
-  }
+  const leaveBtn = document.createElement("button");
+  leaveBtn.className = picksLeft <= 0 ? "roll-btn" : "sec-btn";
+  if (picksLeft <= 0) leaveBtn.style.padding = "10px";
+  leaveBtn.textContent = picksLeft <= 0 ? "Идти дальше ▶" : "Покинуть привал ▶";
+  leaveBtn.addEventListener("click", () => {
+    audio.unlock();
+    audio.haptic("light");
+    proceedAfterRoom();
+  });
+  ui.choiceFooter.appendChild(leaveBtn);
+
   ui.choiceModal.classList.add("open");
 }
 
@@ -3181,7 +3312,8 @@ function renderBattleUI() {
   const mon = run.enemy;
   if (mon) {
     ui.enemyName.textContent = mon.isBoss ? `♛ ${mon.name}` : mon.isElite ? `★ ${mon.name}` : mon.name;
-    const furyNow = Math.max(0, run.turnNum - 2) * (run.seals.includes("seal_cold") ? 2 : 1);
+    const furyStart = run.seals.includes("seal_cold") ? 1 : 2;
+    const furyNow = Math.max(0, run.turnNum - furyStart) * (run.seals.includes("seal_cold") ? 2 : 1);
     const notes = [];
     if (mon.inPhase2 && mon.phase2Forbidden > 0) notes.push(`⛔ Запрещена [${mon.phase2Forbidden}]`);
     if (furyNow > 0) notes.push(`🔥 Ярость +${furyNow}`);

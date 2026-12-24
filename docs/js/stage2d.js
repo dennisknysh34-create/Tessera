@@ -1,6 +1,6 @@
 import { getMonsterSpriteLayers } from "./monsterArt.js?v=13";
 import { renderIsoHubCanvas, drawIsoHubLive, hitTestHubBuilding } from "./hubIso.js?v=26";
-import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=19";
+import { hasModularRig, getActiveRig, ensureMonsterRig, clearActiveRig } from "./art/rigLoader.js?v=27";
 import { getActiveTavernScene, ensureTavernScene, clearTavernScene } from "./art/hub/tavernLoader.js?v=20";
 import { getActiveForgeScene, ensureForgeScene, clearForgeScene } from "./art/hub/forgeLoader.js?v=21";
 import { getActiveGuildScene, ensureGuildScene, clearGuildScene } from "./art/hub/guildLoader.js?v=22";
