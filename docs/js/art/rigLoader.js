@@ -2,7 +2,7 @@
 // Каждый монстр хранится в отдельном файле и подгружается лениво (import()),
 // а в памяти держится только ОДИН текущий противник!
 
-const VER_ACT1 = "14";
+const VER_ACT1 = "27";
 const VER_ACT2 = "15";
 const VER_ACT3 = "16";
 const VER_ACT4 = "17";
@@ -75,10 +75,16 @@ export function ensureMonsterRig(key, onReady) {
   if (activeKey === key && activeRig) return;
 
   if (moduleCache.has(key)) {
-    if (activeRig && activeRig.dispose) activeRig.dispose();
-    activeKey = key;
-    activeRig = moduleCache.get(key).createRig();
-    if (onReady) onReady(key);
+    try {
+      const nextRig = moduleCache.get(key).createRig();
+      if (activeRig && activeRig.dispose) activeRig.dispose();
+      activeKey = key;
+      activeRig = nextRig;
+      if (onReady) onReady(key);
+    } catch (err) {
+      console.warn("Modular rig create failed for", key, err);
+      clearActiveRig();
+    }
     return;
   }
 
@@ -87,12 +93,14 @@ export function ensureMonsterRig(key, onReady) {
     .then((mod) => {
       moduleCache.set(key, mod);
       if (loadingKey !== key) return;
+      const nextRig = mod.createRig();
       if (activeRig && activeRig.dispose) activeRig.dispose();
       activeKey = key;
-      activeRig = mod.createRig();
+      activeRig = nextRig;
       if (onReady) onReady(key);
     })
     .catch((err) => {
       console.warn("Modular rig load failed for", key, err);
+      if (loadingKey === key) clearActiveRig();
     });
 }
