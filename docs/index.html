@@ -1179,6 +1179,169 @@
       cursor: pointer;
     }
 
+
+    /* СТАРТОВОЕ ЛОББИ-МЕНЮ */
+    .title-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 18px calc(24px + env(safe-area-inset-bottom, 0px));
+      background: radial-gradient(circle at 50% 42%, rgba(12, 9, 20, 0.42) 0%, rgba(7, 5, 12, 0.86) 64%, rgba(5, 4, 9, 0.96) 100%);
+    }
+    .title-screen.open { display: flex; }
+    .title-top-row {
+      width: 100%;
+      max-width: 380px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .title-ver-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(212, 175, 55, 0.34);
+      background: rgba(12, 9, 19, 0.82);
+      color: #c7b89c;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+    }
+    .title-audio-row {
+      display: flex;
+      gap: 6px;
+    }
+    .title-center {
+      width: 100%;
+      max-width: 340px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      margin: auto 0;
+      padding: 18px 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(212, 175, 55, 0.32);
+      background: linear-gradient(180deg, rgba(18, 13, 27, 0.82), rgba(10, 8, 16, 0.92));
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78);
+    }
+    .title-crest {
+      width: 68px;
+      height: 68px;
+      margin-bottom: 8px;
+    }
+    .title-logo {
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: 4px;
+      color: #f6d57a;
+      text-shadow: 0 3px 14px rgba(0, 0, 0, 0.9);
+      line-height: 1.05;
+    }
+    .title-sub {
+      margin-top: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #b7a88e;
+    }
+    .title-meta-pill {
+      margin-top: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.045);
+      font-size: 11px;
+      font-weight: 600;
+      color: #dfd2ba;
+    }
+    .title-actions {
+      width: 100%;
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .title-play-btn {
+      width: 100%;
+      padding: 13px 16px;
+      border-radius: 12px;
+      border: 1.5px solid #f5c556;
+      background: linear-gradient(180deg, #6b4918, #35210a);
+      color: #fff4d1;
+      font-family: "Cinzel", Georgia, serif;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65);
+    }
+    .title-play-btn:active { transform: scale(0.97); }
+    .title-cont-btn {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 11px;
+      border: 1px solid rgba(110, 231, 183, 0.62);
+      background: linear-gradient(180deg, rgba(16, 78, 59, 0.85), rgba(9, 44, 34, 0.92));
+      color: #d1fae5;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: none;
+    }
+    .title-cont-btn:active { transform: scale(0.97); }
+    .title-sub-row {
+      width: 100%;
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    .title-mini-btn {
+      padding: 8px 6px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.045);
+      color: #ddd0b9;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .title-mini-btn:active { transform: scale(0.96); }
+    .title-mini-btn.danger, .danger-btn {
+      border-color: rgba(239, 68, 68, 0.55);
+      background: rgba(127, 29, 29, 0.35);
+      color: #fecaca;
+    }
+    .danger-btn {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(239, 68, 68, 0.65);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .danger-btn:active { transform: scale(0.97); }
+    .danger-btn.solid {
+      background: linear-gradient(180deg, #991b1b, #5c0f14);
+      color: #fff1f2;
+      padding: 11px 12px;
+    }
+    .reset-actions-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    #reset-modal { z-index: 70; }
+
     /* МОДАЛКИ */
     .modal-backdrop {
       position: fixed;
@@ -1555,6 +1718,48 @@
   </svg>
   <div class="drag-ghost" id="drag-ghost"></div>
 
+  <!-- СТАРТОВОЕ ЛОББИ-МЕНЮ -->
+  <div class="title-screen open" id="title-screen">
+    <div class="title-top-row">
+      <div class="title-ver-pill">TESSERA • v6.17</div>
+      <div class="title-audio-row">
+        <button class="icon-btn" id="title-music-btn" title="Музыка">🎵</button>
+        <button class="icon-btn" id="title-mute-btn" title="Звуки">🔊</button>
+      </div>
+    </div>
+
+    <div class="title-center">
+      <svg class="title-crest" viewBox="0 0 80 80" aria-hidden="true">
+        <polygon points="40,5 70,22 70,58 40,75 10,58 10,22" fill="#181124" stroke="#f5c556" stroke-width="2.4"/>
+        <polygon points="40,14 61,26 61,54 40,66 19,54 19,26" fill="none" stroke="#c084fc" stroke-width="1.6" opacity="0.88"/>
+        <line x1="40" y1="5" x2="40" y2="14" stroke="#f5c556" stroke-width="1.4"/>
+        <line x1="70" y1="22" x2="61" y2="26" stroke="#f5c556" stroke-width="1.4"/>
+        <line x1="70" y1="58" x2="61" y2="54" stroke="#f5c556" stroke-width="1.4"/>
+        <line x1="40" y1="75" x2="40" y2="66" stroke="#f5c556" stroke-width="1.4"/>
+        <line x1="10" y1="58" x2="19" y2="54" stroke="#f5c556" stroke-width="1.4"/>
+        <line x1="10" y1="22" x2="19" y2="26" stroke="#f5c556" stroke-width="1.4"/>
+        <polygon points="40,26 52,40 40,54 28,40" fill="#2c1d42" stroke="#fde047" stroke-width="1.8"/>
+        <circle cx="40" cy="40" r="4.2" fill="#fef08a"/>
+      </svg>
+      <div class="title-logo">TESSERA</div>
+      <div class="title-sub">Грань Подземелья</div>
+      <div class="title-meta-pill" id="title-profile-meta">Новый профиль • Застава ждёт</div>
+
+      <div class="title-actions">
+        <button class="title-cont-btn" id="title-continue-btn">▶ Продолжить забег</button>
+        <button class="title-play-btn" id="title-play-btn">▶ ИГРАТЬ</button>
+      </div>
+
+      <div class="title-sub-row">
+        <button class="title-mini-btn" id="title-codex-btn">🏆 Трофеи</button>
+        <button class="title-mini-btn" id="title-help-btn">? Правила</button>
+        <button class="title-mini-btn danger" id="title-reset-btn">🗑 Сброс</button>
+      </div>
+    </div>
+
+    <div style="height:6px;"></div>
+  </div>
+
   <!-- МОДАЛКА ВЫБОРА -->
   <div class="modal-backdrop" id="choice-modal">
     <div class="modal-box">
@@ -1591,7 +1796,7 @@
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-box">
       <div class="modal-tag">ПРАВИЛА</div>
-      <div class="modal-title">TESSERA v6.16</div>
+      <div class="modal-title">TESSERA v6.17</div>
       <div class="help-list">
         <div>🎲 <b>1 бросок за ход:</b> кидай кости на плиты. После броска можно <b>тапнуть по кубику прямо на столе</b> (или внизу) и выбрать слот, либо <b>перетянуть кубик</b> сразу на ячейку или Щит.</div>
         <div>⚔ <b>Боковые слоты</b> — жизнь врага (закроешь все — победа). <b>Красные слоты у ног</b> — его атаки, они <b>обновляются каждый ход</b>!</div>
@@ -1600,9 +1805,26 @@
         <div>🏰 <b>Застава и Алтарь:</b> добытые <b>Камень 🪨</b> и <b>Осколки ✦</b> остаются навсегда — строй 5 зданий, настраивай аспекты Алтаря и открывай Печати Испытаний!</div>
       </div>
       <button class="sec-btn" id="copy-logs-btn" style="width:100%;margin-top:12px;">📋 Скопировать локальные логи забегов</button>
+      <button class="danger-btn" id="help-reset-btn" style="margin-top:8px;">🗑 Сбросить весь прогресс</button>
       <button class="roll-btn" id="help-close" style="margin-top:8px;padding:10px;font-size:13px;">ПОНЯТНО</button>
     </div>
   </div>
+  <!-- МОДАЛКА ПОДТВЕРЖДЕНИЯ СБРОСА ПРОГРЕССА -->
+  <div class="modal-backdrop" id="reset-modal">
+    <div class="modal-box">
+      <div class="modal-tag" style="color:#f87171;">ОПАСНОЕ ДЕЙСТВИЕ</div>
+      <div class="modal-title" style="color:#fecaca;">🗑 Сбросить прогресс?</div>
+      <div class="modal-sub" style="margin-top:8px;">
+        Вы уверены, что хотите полностью сбросить весь прогресс?<br><br>
+        Все здания Заставы, Алтарь Граней, открытые классы, Печати, 30 достижений, ресурсы и текущий незавершённый забег будут удалены без возможности восстановления.
+      </div>
+      <div class="reset-actions-row">
+        <button class="sec-btn" id="reset-cancel-btn">Отмена</button>
+        <button class="danger-btn solid" id="reset-confirm-btn">Да, сбросить</button>
+      </div>
+    </div>
+  </div>
+
 
   <div id="err-box" style="display:none;position:fixed;inset:12px;top:auto;z-index:999;background:#2a0b10;border:1px solid #ff6b6b;color:#ffd6d6;padding:9px 12px;border-radius:10px;font-size:12px;word-break:break-word;align-items:center;justify-content:space-between;gap:10px;">
     <span id="err-text"></span>
@@ -1629,6 +1851,6 @@
     window.addEventListener("error", (e) => showErr(e.message || e.error));
     window.addEventListener("unhandledrejection", (e) => showErr(e.reason));
   </script>
-  <script type="module" src="./js/game.js?v=28"></script>
+  <script type="module" src="./js/game.js?v=29"></script>
 </body>
 </html>
