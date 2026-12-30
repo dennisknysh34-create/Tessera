@@ -11,7 +11,16 @@ import asyncpg
 from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command, CommandStart
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import (
+    BotCommand,
+    BotCommandScopeChat,
+    BotCommandScopeDefault,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    Message,
+    WebAppInfo,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -212,7 +221,7 @@ async def handle_options(_request: web.Request) -> web.Response:
 
 async def handle_health(_request: web.Request) -> web.Response:
     return web.json_response(
-        {"ok": True, "db": db_pool is not None, "version": "v6.16"},
+        {"ok": True, "db": db_pool is not None, "version": "v6.17"},
         headers=CORS_HEADERS,
     )
 
@@ -275,13 +284,10 @@ async def start_http_server() -> web.AppRunner:
     return runner
 
 
-@dp.message(CommandStart())
-async def cmd_start(message: Message) -> None:
+def build_launch_kb() -> Optional[InlineKeyboardMarkup]:
     if not WEBAPP_URL:
-        await message.answer("Ошибка конфигурации: не задана ссылка WEBAPP_URL.")
-        return
-
-    kb = InlineKeyboardMarkup(
+        return None
+    return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
@@ -291,10 +297,29 @@ async def cmd_start(message: Message) -> None:
             ]
         ]
     )
+
+
+@dp.message(CommandStart())
+async def cmd_start(message: Message) -> None:
+    kb = build_launch_kb()
+    if kb is None:
+        await message.answer("Ошибка конфигурации: не задана ссылка WEBAPP_URL.")
+        return
     await message.answer(
         "Костёр в Заставе уже горит, Мастер раскладывает ширму. Заходи в Tessera:",
         reply_markup=kb,
     )
+
+
+@dp.message(Command("help"))
+async def cmd_help(message: Message) -> None:
+    text = (
+        "🎲 <b>Tessera</b> — тактический рогалик с физическими 3D-костями.\n\n"
+        "• Бросай кости на арену и закрывай боковые слоты ХП и красные атаки врага.\n"
+        "• Круг Силы даёт Фокус на навыки (+1, −1, Переворот, Пробой и др.).\n"
+        "• Камень 🪨 и Осколки ✦ сохраняются навсегда — отстраивай 5 зданий Заставы и Алтарь Граней."
+    )
+    await message.answer(text, parse_mode="HTML", reply_markup=build_launch_kb())
 
 
 @dp.message(Command("stats"))
@@ -331,12 +356,55 @@ async def cmd_stats(message: Message) -> None:
         await message.answer("Ошибка чтения статистики из БД.")
 
 
+async def setup_bot_ui(bot: Bot) -> None:
+    default_cmds = [
+        BotCommand(command="start", description="Открыть Tessera"),
+        BotCommand(command="help", description="Как играть в Tessera"),
+    ]
+    if not ADMIN_ID:
+        default_cmds.append(BotCommand(command="stats", description="Статистика забегов из БД"))
+
+    try:
+        await bot.set_my_commands(default_cmds, scope=BotCommandScopeDefault())
+        log.info("Default slash commands registered (%d).", len(default_cmds))
+    except Exception as exc:
+        log.warning("Failed to set default bot commands: %s", exc)
+
+    if ADMIN_ID.isdigit():
+        admin_cmds = [
+            BotCommand(command="start", description="Открыть Tessera"),
+            BotCommand(command="stats", description="Статистика забегов из БД"),
+            BotCommand(command="help", description="Как играть в Tessera"),
+        ]
+        try:
+            await bot.set_my_commands(
+                admin_cmds,
+                scope=BotCommandScopeChat(chat_id=int(ADMIN_ID)),
+            )
+            log.info("Admin slash commands registered for chat %s.", ADMIN_ID)
+        except Exception as exc:
+            log.warning("Failed to set admin bot commands: %s", exc)
+
+    if WEBAPP_URL:
+        try:
+            await bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="🎲 Играть",
+                    web_app=WebAppInfo(url=WEBAPP_URL),
+                )
+            )
+            log.info("Chat MenuButtonWebApp configured -> %s", WEBAPP_URL)
+        except Exception as exc:
+            log.warning("Failed to set chat menu button: %s", exc)
+
+
 async def main() -> None:
     if not TOKEN:
         raise ValueError("Не задан токен бота (BOT_TOKEN или TOKEN).")
     await init_db()
     runner = await start_http_server()
     bot = Bot(token=TOKEN)
+    await setup_bot_ui(bot)
     try:
         await dp.start_polling(bot)
     finally:
