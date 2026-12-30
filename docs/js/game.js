@@ -40,6 +40,86 @@ if (tg) {
   if (tg.setBackgroundColor) tg.setBackgroundColor("#09070c");
 }
 
+const APP_VERSION = "v6.16";
+const KEY_RUN_LOGS = "tessera_v6_run_logs";
+const DEFAULT_BOTHOST_API = "https://bot-1797456198-6343-1aztec1.bothost.tech/api/run-log";
+
+function getRunLogEndpoint() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const customApi = params.get("api");
+    if (customApi) return customApi.replace(/\/$/, "") + "/api/run-log";
+    const host = window.location.hostname || "";
+    if (host.endsWith("bothost.tech")) return `${window.location.origin}/api/run-log`;
+    if (host.endsWith("github.io")) return DEFAULT_BOTHOST_API;
+    if (window.location.protocol === "https:") return `${window.location.origin}/api/run-log`;
+  } catch (_) {}
+  return DEFAULT_BOTHOST_API;
+}
+
+function getTelegramUserMeta() {
+  const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+  if (!u) return {};
+  return {
+    id: u.id || null,
+    username: u.username || null,
+    first_name: u.first_name || null
+  };
+}
+
+function saveLocalRunLog(record) {
+  try {
+    const raw = window.localStorage.getItem(KEY_RUN_LOGS);
+    const arr = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(arr) ? arr : [];
+    list.push(record);
+    while (list.length > 20) list.shift();
+    window.localStorage.setItem(KEY_RUN_LOGS, JSON.stringify(list));
+  } catch (_) {}
+}
+
+function readLocalRunLogs() {
+  try {
+    const raw = window.localStorage.getItem(KEY_RUN_LOGS);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function sendRunLogToServer(record) {
+  const url = getRunLogEndpoint();
+  if (!url) return;
+  try {
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(record),
+      keepalive: true
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+function ensureRunStats(r) {
+  if (!r) return null;
+  if (!r.stats || typeof r.stats !== "object") {
+    r.stats = { totalTurns: 0, totalDmgTaken: 0, attacksBlocked: 0, shieldsUsed: 0, goldEarned: r.gold || 0, goldSpent: 0, campVisits: 0, merchantBuys: 0, byAct: {} };
+  }
+  if (!r.stats.byAct || typeof r.stats.byAct !== "object") r.stats.byAct = {};
+  return r.stats;
+}
+
+function getActStatBucket(r, actNum) {
+  const st = ensureRunStats(r);
+  if (!st) return null;
+  const k = String(actNum || 1);
+  if (!st.byAct[k]) {
+    st.byAct[k] = { fights: 0, turns: 0, dmgTaken: 0, attacksBlocked: 0, shieldsUsed: 0 };
+  }
+  return st.byAct[k];
+}
+
 // =========================================================================
 // 1. МЕТАПРОГРЕССИЯ (ЗАСТАВА + АЛТАРЬ ГРАНЕЙ + ПЕЧАТИ + 30 АЧИВОК)
 // =========================================================================
@@ -405,8 +485,14 @@ function normalizeRun(raw) {
     actCampsCount: 0,
     lastRoomKind: "mob",
     seenEventIds: [],
+    runUid: `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    startedAt: Date.now(),
+    startBuildings: { ...meta.buildings },
+    startAltar: { ...meta.altar },
     campShopBought: [],
     campShopRelic: null,
+    pendingEventResult: null,
+    stats: { totalTurns: 0, totalDmgTaken: 0, attacksBlocked: 0, shieldsUsed: 0, goldEarned: 0, goldSpent: 0, campVisits: 0, merchantBuys: 0, byAct: {} },
     ...raw,
     seenEventIds: Array.isArray(raw.seenEventIds) ? [...raw.seenEventIds] : [],
     campShopBought: Array.isArray(raw.campShopBought) ? [...raw.campShopBought] : []
@@ -440,7 +526,13 @@ const ui = {
   runFocusVal: document.getElementById("run-focus-val"),
   runGoldVal: document.getElementById("run-gold-val"),
   runActBadge: document.getElementById("run-act-badge"),
-  runRelicsStrip: document.getElementById("run-relics-strip"),
+  runRelicsBtn: document.getElementById("run-relics-btn"),
+  runRelicsCount: document.getElementById("run-relics-count"),
+  relicsModal: document.getElementById("relics-modal"),
+  relicsModalTitle: document.getElementById("relics-modal-title"),
+  relicsModalList: document.getElementById("relics-modal-list"),
+  relicsClose: document.getElementById("relics-close"),
+  copyLogsBtn: document.getElementById("copy-logs-btn"),
 
   achBtn: document.getElementById("ach-btn"),
   musicBtn: document.getElementById("music-btn"),
@@ -688,7 +780,7 @@ function enterHub(reason = "boot") {
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
-  ui.runRelicsStrip.style.display = "none";
+  ui.runRelicsBtn.style.display = "none";
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "flex";
   ui.battlePanel.style.display = "none";
@@ -982,7 +1074,7 @@ function enterTavern(view = "interior") {
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
-  ui.runRelicsStrip.style.display = "none";
+  ui.runRelicsBtn.style.display = "none";
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "none";
   ui.battlePanel.style.display = "none";
@@ -1139,7 +1231,7 @@ function enterForge() {
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
-  ui.runRelicsStrip.style.display = "none";
+  ui.runRelicsBtn.style.display = "none";
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "none";
   ui.battlePanel.style.display = "none";
@@ -1251,7 +1343,7 @@ function enterGuild() {
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
-  ui.runRelicsStrip.style.display = "none";
+  ui.runRelicsBtn.style.display = "none";
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "none";
   ui.battlePanel.style.display = "none";
@@ -1363,7 +1455,7 @@ function enterTower() {
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
-  ui.runRelicsStrip.style.display = "none";
+  ui.runRelicsBtn.style.display = "none";
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "none";
   ui.battlePanel.style.display = "none";
@@ -1473,7 +1565,7 @@ function enterShrine() {
   ui.hubHudRow.style.display = "flex";
   ui.runHudRow.style.display = "none";
   ui.enemyOverlay.style.display = "none";
-  ui.runRelicsStrip.style.display = "none";
+  ui.runRelicsBtn.style.display = "none";
   ui.swipeHint.style.display = "none";
   ui.hubPanel.style.display = "none";
   ui.battlePanel.style.display = "none";
@@ -1623,8 +1715,24 @@ function startNewRun() {
     riskEventsTaken: 0,
     campPicksLeft: 1,
     campUsedActions: [],
+    runUid: `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    startedAt: Date.now(),
+    startBuildings: { ...meta.buildings },
+    startAltar: { ...meta.altar },
     campShopBought: [],
     campShopRelic: null,
+    pendingEventResult: null,
+    stats: {
+      totalTurns: 0,
+      totalDmgTaken: 0,
+      attacksBlocked: 0,
+      shieldsUsed: 0,
+      goldEarned: startGold,
+      goldSpent: 0,
+      campVisits: 0,
+      merchantBuys: 0,
+      byAct: {}
+    },
     turnNum: 1,
     nextDieId,
     nextSplitGroup: 1,
@@ -1673,6 +1781,8 @@ function resumeSavedRun() {
     openCampModal();
   } else if (run.phase === "EVENT") {
     openEventModal();
+  } else if (run.phase === "EVENT_RESULT" && run.pendingEventResult) {
+    showEventResultModal(run.pendingEventResult);
   }
   renderBattleUI();
 }
@@ -1723,7 +1833,10 @@ function enterBattleRoom(roomKind = "mob", isActStart = false) {
   run.enemy = pickEnemyForRoom(run.act, roomKind);
   run.phase = "NEED_ROLL";
   run.turnNum = 1;
+  run.focus = 0;
   run.hand = [];
+  const actBucket = getActStatBucket(run, run.act);
+  if (actBucket) actBucket.fights += 1;
   run.freeBossSkillUsed = false;
   run.freeRerollUsedInFight = false;
   run.freeFlipUsedThisTurn = false;
@@ -1845,6 +1958,10 @@ function triggerBattleRoll(dirX, dirZ, power) {
 function handleBattleRollComplete(outcomes) {
   clearTimeout(watchdogTimer);
   if (!run || run.phase !== "ROLLING") return;
+  const rollSt = ensureRunStats(run);
+  if (rollSt) rollSt.totalTurns += 1;
+  const rollBucket = getActStatBucket(run, run.act);
+  if (rollBucket) rollBucket.turns += 1;
 
   const cls = CLASS_BY_ID[run.classId] || CLASSES[0];
   let focusGain = getBaseFocus(meta, cls) + (run.carryFocus || 0) + (run.bonusNextFocus || 0);
@@ -2179,8 +2296,17 @@ function applyDieToTarget(targetType, targetIdx) {
     if (stripped > 0) showToast("Метеорит снял Броню со всех слотов!");
   }
 
+  if (closedSlot && isAtk) {
+    const atkSt = ensureRunStats(run);
+    if (atkSt) atkSt.attacksBlocked += 1;
+    const atkB = getActStatBucket(run, run.act);
+    if (atkB) atkB.attacksBlocked += 1;
+  }
+
   if (die.material === "amber" && closedSlot) {
     run.gold += 5;
+    const gSt = ensureRunStats(run);
+    if (gSt) gSt.goldEarned += 5;
     showToast("Янтарь: +5 🪙");
     checkBuildAndRunAchievements();
   }
@@ -2295,6 +2421,10 @@ function sendSelectedDieToShield() {
   if (!die.isPhantom) arena.markDieUsed(die.dieId, true);
 
   run.shield = (run.shield || 0) + power;
+  const shSt = ensureRunStats(run);
+  if (shSt) shSt.shieldsUsed += 1;
+  const shB = getActStatBucket(run, run.act);
+  if (shB) shB.shieldsUsed += 1;
   audio.playShield();
   showToast(`🛡 Щит усилен на +${power}! (лимит 1 кость/ход)`);
   selectFirstUnusedDie();
@@ -2340,6 +2470,10 @@ function endPlayerTurn() {
     if (net > 0) {
       run.hp = Math.max(0, run.hp - net);
       run.fightDamageTaken += net;
+      const dmSt = ensureRunStats(run);
+      if (dmSt) dmSt.totalDmgTaken += net;
+      const dmB = getActStatBucket(run, run.act);
+      if (dmB) dmB.dmgTaken += net;
       if (run.enemy && run.enemy.inPhase2) run.phase2DamageTaken += net;
       audio.playEnemyHit();
       stage2d.triggerEnemyAttack(`−${net} ❤️`);
@@ -2449,6 +2583,8 @@ function handleEnemyDefeated() {
   const shardGain = Math.round(rawShards * shardMul);
 
   run.gold += goldGain;
+  const defSt = ensureRunStats(run);
+  if (defSt) defSt.goldEarned += goldGain;
   run.earnedStone += stoneGain;
   run.earnedShards += shardGain;
 
@@ -2747,6 +2883,8 @@ function openRoomForkModal() {
         enterBattleRoom(p.kind, false);
       } else if (p.kind === "camp") {
         run.actCampsCount = (run.actCampsCount || 0) + 1;
+        const cSt = ensureRunStats(run);
+        if (cSt) cSt.campVisits += 1;
         run.phase = "CAMP";
         run.campPicksLeft = meta.altar.fates === "b" ? 2 : 1;
         run.campUsedActions = [];
@@ -2780,9 +2918,14 @@ function finishCampAction(actionKey) {
   openCampModal();
 }
 
-function finishCampPurchase(shopKey) {
+function finishCampPurchase(shopKey, spentGold = 0) {
   if (!Array.isArray(run.campShopBought)) run.campShopBought = [];
   run.campShopBought.push(shopKey);
+  const st = ensureRunStats(run);
+  if (st) {
+    st.merchantBuys += 1;
+    st.goldSpent += spentGold;
+  }
   checkBuildAndRunAchievements();
   storage.saveRun(run);
   openCampModal();
@@ -2890,7 +3033,7 @@ function openCampModal() {
         run.gold -= cost;
         nextUpDie.material = nextKey;
         dm.say(`Серьёзная вещь — ${tm.name}! ${tm.desc}`, "awe", true);
-        finishCampPurchase("reforge");
+        finishCampPurchase("reforge", cost);
       });
       ui.choiceList.appendChild(b);
       shopItemsShown++;
@@ -2921,7 +3064,7 @@ function openCampModal() {
           run.gold -= cost;
           woodDie.material = mk;
           dm.say(`Перековал в ${tm.name}! ${tm.desc}`, "hype", true);
-          finishCampPurchase("reforge");
+          finishCampPurchase("reforge", cost);
         });
         grid.appendChild(b);
       });
@@ -2959,7 +3102,7 @@ function openCampModal() {
         cand.type = nxt;
         run.tookNonD6 = true;
         dm.say(`Торговец отточил грани: кость стала ${DICE_META[nxt].label}!`, "hype", true);
-        finishCampPurchase("facet");
+        finishCampPurchase("facet", cost);
       });
       ui.choiceList.appendChild(fb);
       shopItemsShown++;
@@ -2996,7 +3139,7 @@ function openCampModal() {
         run.relics.push(merchRel.id);
         arena.setRuneRadiusScale(getRuneScale(meta, run.relics));
         dm.say(`Удачная сделка! Реликвия «${merchRel.name}» теперь твоя.`, "awe", true);
-        finishCampPurchase("relic");
+        finishCampPurchase("relic", cost);
       });
       ui.choiceList.appendChild(rb);
       shopItemsShown++;
@@ -3026,6 +3169,51 @@ function openCampModal() {
   ui.choiceModal.classList.add("open");
 }
 
+const EVENT_GOLD_REQ = {
+  gamble: 20,
+  sculpt_up: 30,
+  buy_shards: 30,
+  ferry_trade: 35
+};
+
+function renderEventStatsBar() {
+  return `
+    <div class="event-stats-bar">
+      <div class="ev-stat-pill" style="border-color:rgba(239,68,68,0.5);color:#fecaca;">❤️ ${run.hp}/${run.maxHp}</div>
+      <div class="ev-stat-pill">🪙 ${run.gold}</div>
+      <div class="ev-stat-pill" style="border-color:rgba(148,163,184,0.35);color:#e2e8f0;">🪨 +${run.earnedStone || 0}</div>
+      <div class="ev-stat-pill" style="border-color:rgba(192,132,252,0.45);color:#e9d5ff;">✦ +${run.earnedShards || 0}</div>
+    </div>
+  `;
+}
+
+function showEventResultModal(res) {
+  ui.choiceTag.textContent = "ИТОГ ВСТРЕЧИ";
+  ui.choiceTitle.textContent = res.title || "Событие завершено";
+  ui.choiceSub.innerHTML = renderEventStatsBar();
+
+  ui.choiceList.innerHTML = `
+    <div class="ev-result-box" style="border-color:${res.accent || "#d4a64a"}88;">
+      <div style="font-weight:700;color:${res.accent || "#ffe8a3"};margin-bottom:4px;">${res.headline || ""}</div>
+      <div>${res.desc || ""}</div>
+    </div>
+  `;
+
+  ui.choiceFooter.innerHTML = "";
+  const nextBtn = document.createElement("button");
+  nextBtn.className = "roll-btn";
+  nextBtn.style.padding = "10px";
+  nextBtn.textContent = "ИДТИ ДАЛЬШЕ ▶";
+  nextBtn.addEventListener("click", () => {
+    audio.unlock();
+    audio.haptic("light");
+    run.pendingEventResult = null;
+    proceedAfterRoom();
+  });
+  ui.choiceFooter.appendChild(nextBtn);
+  ui.choiceModal.classList.add("open");
+}
+
 function openEventModal() {
   if (!Array.isArray(run.seenEventIds)) run.seenEventIds = [];
   let evPool = RUN_EVENTS.filter((ev) => !run.seenEventIds.includes(ev.id));
@@ -3035,19 +3223,33 @@ function openEventModal() {
   }
   currentEvent = evPool[Math.floor(Math.random() * evPool.length)];
   run.seenEventIds.push(currentEvent.id);
+
   ui.choiceTag.textContent = "ВСТРЕЧА В ПОДЗЕМЕЛЬЕ";
   ui.choiceTitle.textContent = currentEvent.title;
-  ui.choiceSub.textContent = currentEvent.dm;
+  ui.choiceSub.innerHTML = `<div>${currentEvent.dm}</div>${renderEventStatsBar()}`;
 
   ui.choiceList.innerHTML = "";
   currentEvent.choices.forEach((c) => {
+    const reqGold = EVENT_GOLD_REQ[c.kind] || 0;
+    const lackGold = reqGold > 0 && (run.gold || 0) < reqGold;
     const btn = document.createElement("button");
     btn.className = "modal-card";
+    if (lackGold) btn.disabled = true;
+
+    let extraHint = "";
+    if (lackGold) {
+      extraHint = `<div style="color:#fca5a5;font-size:10px;margin-top:3px;">Не хватает золота (нужно ${reqGold}🪙, у тебя ${run.gold}🪙)</div>`;
+    } else if (c.kind === "fountain_hp" && (run.gold || 0) < 25) {
+      extraHint = `<div style="color:#fde68a;font-size:10px;margin-top:3px;">У тебя ${run.gold}🪙 из 25🪙 — хватит только на глоток (+2 ❤️)</div>`;
+    }
+
     btn.innerHTML = `
       <div class="mc-title">${c.label}</div>
       <div class="mc-desc">${c.desc}</div>
+      ${extraHint}
     `;
     btn.addEventListener("click", () => {
+      if (btn.disabled) return;
       audio.unlock();
       if (c.risk) {
         run.riskEventsTaken = (run.riskEventsTaken || 0) + 1;
@@ -3063,33 +3265,43 @@ function openEventModal() {
 }
 
 function resolveEventChoice(kind) {
+  const st = ensureRunStats(run);
+  let res = { title: currentEvent ? currentEvent.title : "Итог", headline: "", desc: "", accent: "#f3cd66" };
+
   if (kind === "gamble") {
     if (run.gold >= 20 && Math.random() < 0.65) {
       run.gold += 35;
+      if (st) st.goldEarned += 35;
       run.earnedStone += 4;
       audio.playKill(false);
-      dm.say("Выиграл у гоблинов! +35 золота и +4 Камня — редкое везение.", "hype", true);
+      res = { title: "Удача за столом!", headline: "+35 🪙 • +4 🪨", desc: "Выиграл у гоблинов — редкое везение.", accent: "#6ee7b7" };
     } else {
       const lost = Math.min(20, run.gold);
       run.gold -= lost;
+      if (st) st.goldSpent += lost;
       audio.playEnemyHit();
-      dm.say(lost > 0 ? "Гоблины оказались шустрее: минус 20 золота." : "Золота на ставку не нашлось, гоблины лишь фыркнули.", "mock", true);
+      res = {
+        title: "Гоблины оказались шустрее",
+        headline: lost > 0 ? `−${lost} 🪙` : "Без потерь",
+        desc: lost > 0 ? "Краплёные кости подвели — ставка ушла гоблинам." : "Золота на ставку не нашлось, гоблины лишь фыркнули.",
+        accent: "#f87171"
+      };
     }
   } else if (kind === "safe_stone") {
     run.earnedStone += 4;
     audio.playBuild();
-    dm.say("Тихо и без риска: +4 Камня Руин в мешок.", "narrative", false);
+    res = { title: "Тихая добыча", headline: "+4 🪨 в Заставу", desc: "Без риска забрал добротный камень из угла зала.", accent: "#cbd5e1" };
   } else if (kind === "heal_focus") {
     run.hp = Math.min(run.maxHp, run.hp + 5);
     run.bonusNextFocus = (run.bonusNextFocus || 0) + 2;
     audio.playBuild();
-    dm.say("Тепло алтаря затянуло раны (+5 ХП) и дало +2 Фокуса!", "hype", true);
+    res = { title: "Тепло алтаря", headline: "+5 ❤️ • +2 ✦ на следующий бой", desc: "Раны затянулись, а мысли прояснились.", accent: "#6ee7b7" };
   } else if (kind === "blood_meta") {
     run.hp = Math.max(1, run.hp - 3);
     run.earnedStone += 6;
     run.earnedShards += 4;
     audio.playSlotBreak(true);
-    dm.say("Хороший кусок для Заставы (+6🪨 +4✦), но за него пришлось заплатить кровью (−3 ХП).", "narrative", true);
+    res = { title: "Добыча кровью", headline: "−3 ❤️ • +6 🪨 • +4 ✦", desc: "Осколки и камень в мешке, но пришлось заплатить здоровьем.", accent: "#fb923c" };
   } else if (kind === "free_reforge") {
     const maxTier = Math.max(1, getUnlockedMatTier(meta));
     const cand = run.dice.find((d) => {
@@ -3099,19 +3311,26 @@ function resolveEventChoice(kind) {
     if (cand) {
       const valid = MATERIAL_META[cand.material].next.filter((nk) => MATERIAL_META[nk].tier <= maxTier);
       const mk = valid[Math.floor(Math.random() * valid.length)];
+      const oldName = MATERIAL_META[cand.material].name;
       cand.material = mk;
       audio.playBuild();
-      dm.say(`Бесплатная перековка! Одна твоя кость стала ${MATERIAL_META[mk].name}.`, "hype", true);
+      res = {
+        title: "Бесплатная перековка!",
+        headline: `${DICE_META[cand.type].label}: ${oldName} → ${MATERIAL_META[mk].name}`,
+        desc: MATERIAL_META[mk].desc,
+        accent: "#fb923c"
+      };
     } else {
       run.earnedStone += 5;
       audio.playBuild();
-      dm.say("Ковать уже нечего — забрал +5 Камня Руин.", "narrative", true);
+      res = { title: "Ковать уже нечего", headline: "+5 🪨 в Заставу", desc: "Все доступные материалы уже выкованы — забрал камень с наковальни.", accent: "#cbd5e1" };
     }
   } else if (kind === "stone_gold") {
     run.earnedStone += 6;
     run.gold += 25;
+    if (st) st.goldEarned += 25;
     audio.playBuild();
-    dm.say("+6 Камня и +25 золота — добротный улов.", "narrative", false);
+    res = { title: "Добротный улов", headline: "+6 🪨 • +25 🪙", desc: "Пригодится и в Заставе, и у Торговца.", accent: "#f3cd66" };
   } else if (kind === "free_relic") {
     const avail = RELICS.filter((r) => !run.relics.includes(r.id));
     if (avail.length > 0) {
@@ -3119,42 +3338,47 @@ function resolveEventChoice(kind) {
       run.relics.push(r.id);
       arena.setRuneRadiusScale(getRuneScale(meta, run.relics));
       audio.playBuild();
-      dm.say(`Стащил из моих заметок реликвию «${r.name}»!`, "awe", true);
+      res = { title: "Тайная реликвия!", headline: `◈ ${r.name}`, desc: r.desc, accent: r.color };
     } else {
       run.earnedShards += 4;
       audio.playBuild();
+      res = { title: "Все реликвии собраны", headline: "+4 ✦ в Заставу", desc: "Вместо реликвии забрал горсть Осколков Грани.", accent: "#e879f9" };
     }
   } else if (kind === "free_shards") {
     run.earnedShards += 5;
     audio.playBuild();
-    dm.say("Пять Осколков Грани перекочевали в твой карман!", "hype", true);
+    res = { title: "Закладка Мастера", headline: "+5 ✦ в Заставу", desc: "Пять Осколков Грани перекочевали в твой карман.", accent: "#e879f9" };
   } else if (kind === "fountain_hp") {
     if (run.gold >= 25) {
       run.gold -= 25;
+      if (st) st.goldSpent += 25;
       run.maxHp += 2;
       run.hp = Math.min(run.maxHp, run.hp + 4);
       audio.playBuild();
-      dm.say("Багровая вода сработала: +2 Макс. ХП и +4 лечения!", "hype", true);
+      res = { title: "Багровая вода сработала!", headline: "−25 🪙 • +2 Макс. ❤️ • +4 ❤️", desc: "Кровь закипела, запас жизней навсегда вырос в этом забеге.", accent: "#fb7185" };
     } else {
       run.hp = Math.min(run.maxHp, run.hp + 2);
       audio.playSlotBreak(false);
-      dm.say("Золота не хватило — удалось сделать лишь глоток (+2 ХП).", "mock", true);
+      res = { title: "Всего один глоток", headline: "+2 ❤️", desc: "На полную чашу не хватило 25 золота — удалось лишь смочить горло.", accent: "#fde68a" };
     }
   } else if (kind === "fountain_focus") {
     run.bonusNextFocus = (run.bonusNextFocus || 0) + 3;
     audio.playBuild();
-    dm.say("Лезвие загудело: +3 Фокуса в начале следующего боя!", "hype", true);
+    res = { title: "Заряженный клинок", headline: "+3 ✦ на 1-й ход следующего боя", desc: "На следующем враге можно сразу развернуться навыками.", accent: "#38bdf8" };
   } else if (kind === "vault_risk") {
     run.hp = Math.max(1, run.hp - 3);
     run.gold += 60;
+    if (st) st.goldEarned += 60;
+    let relTxt = "";
     const avail = RELICS.filter((r) => !run.relics.includes(r.id));
     if (avail.length > 0) {
       const r = avail[Math.floor(Math.random() * avail.length)];
       run.relics.push(r.id);
       arena.setRuneRadiusScale(getRuneScale(meta, run.relics));
+      relTxt = ` и реликвия «${r.name}» (${r.desc})`;
     }
     audio.playEnemyHit();
-    dm.say("Ловушка цапнула на 3 ХП, зато в руках +60 золота и реликвия!", "hype", true);
+    res = { title: "Схрон вскрыт!", headline: "−3 ❤️ • +60 🪙" + (relTxt ? " • +1 ◈" : ""), desc: "Ловушка цапнула, зато в руках золото" + relTxt + ".", accent: "#f59e0b" };
   } else if (kind === "sculpt_up") {
     const unlocked = getUnlockedDiceTypes(meta);
     const order = ["d6", "d8", "d10", "d12", "d20"];
@@ -3164,66 +3388,82 @@ function resolveEventChoice(kind) {
     });
     if (run.gold >= 30 && cand) {
       run.gold -= 30;
+      if (st) st.goldSpent += 30;
+      const oldLbl = DICE_META[cand.type].label;
       const nxt = order[order.indexOf(cand.type) + 1];
       cand.type = nxt;
       run.tookNonD6 = true;
       audio.playBuild();
-      dm.say(`Резчик не подвёл: кость стала ${DICE_META[nxt].label}!`, "hype", true);
+      res = { title: "Работа резчика", headline: `−30 🪙 • ${oldLbl} → ${DICE_META[nxt].label}`, desc: DICE_META[nxt].desc, accent: "#c084fc" };
     } else {
       audio.playSlotBreak(false);
-      dm.say("То ли золота не хватило, то ли Башня ещё не открыла старшие грани — уходим так.", "mock", true);
+      res = { title: "Резчик развёл руками", headline: "Без изменений", desc: "Либо не хватило 30 золота, либо Башня ещё не открыла старшие грани для твоих костей.", accent: "#94a3b8" };
     }
   } else if (kind === "buy_shards") {
     if (run.gold >= 30) {
       run.gold -= 30;
+      if (st) st.goldSpent += 30;
       run.earnedShards += 6;
       audio.playBuild();
-      dm.say("Честный обмен: +6 Осколков Грани ✦ в Заставу!", "hype", true);
+      res = { title: "Честный обмен", headline: "−30 🪙 • +6 ✦ в Заставу", desc: "Хорошее вложение в отстройку Заставы и Алтарь.", accent: "#e879f9" };
     } else {
       audio.playSlotBreak(false);
-      dm.say("На мешочек не хватило золота (нужно 30🪙).", "mock", true);
+      res = { title: "Не хватило золота", headline: "Нужно 30 🪙", desc: "Сделка не состоялась.", accent: "#94a3b8" };
     }
   } else if (kind === "learn_skill") {
     const avail = Object.keys(SPECIAL_SKILLS).filter((sid) => !run.specials.includes(sid));
     if (avail.length > 0) {
       const sid = avail[Math.floor(Math.random() * avail.length)];
+      const replaced = run.specials.length >= MAX_SPECIAL_SKILLS ? SPECIAL_SKILLS[run.specials[MAX_SPECIAL_SKILLS - 1]].name : null;
       if (run.specials.length < MAX_SPECIAL_SKILLS) run.specials.push(sid);
       else run.specials[MAX_SPECIAL_SKILLS - 1] = sid;
       audio.playBuild();
-      dm.say(`Свиток изучен: теперь в арсенале «${SPECIAL_SKILLS[sid].name}»!`, "hype", true);
+      res = {
+        title: "Свиток изучен!",
+        headline: `${SPECIAL_SKILLS[sid].label} — ${SPECIAL_SKILLS[sid].name} (${SPECIAL_SKILLS[sid].cost}✦)`,
+        desc: SPECIAL_SKILLS[sid].desc + (replaced ? ` (Заменил «${replaced}»)` : ""),
+        accent: SPECIAL_SKILLS[sid].color
+      };
     } else {
       run.earnedShards += 3;
       audio.playBuild();
+      res = { title: "Все приёмы известны", headline: "+3 ✦ в Заставу", desc: "На полях дневника нашлась горсть Осколков.", accent: "#e879f9" };
     }
   } else if (kind === "heal_only") {
     run.hp = Math.min(run.maxHp, run.hp + 6);
     audio.playBuild();
-    dm.say("Перевязал раны (+6 ХП) — можно идти дальше.", "narrative", false);
+    res = { title: "Перевязка ран", headline: "+6 ❤️", desc: "Отдохнул у тлеющего костра и восстановил силы.", accent: "#6ee7b7" };
   } else if (kind === "ferry_trade") {
     if (run.gold >= 35) {
       run.gold -= 35;
+      if (st) st.goldSpent += 35;
       run.earnedStone += 10;
       run.earnedShards += 5;
       audio.playBuild();
-      dm.say("Перевозчик кивнул: +10 Камня 🪨 и +5 Осколков ✦ твои!", "hype", true);
+      res = { title: "Груз со дна лодки", headline: "−35 🪙 • +10 🪨 • +5 ✦", desc: "Перевозчик молча кивнул и протянул мешок с ресурсами для Заставы.", accent: "#6ee7b7" };
     } else {
       audio.playSlotBreak(false);
-      dm.say("На переправу не хватило 35 золота.", "mock", true);
+      res = { title: "Не хватило золота", headline: "Нужно 35 🪙", desc: "Перевозчик оттолкнул лодку от берега.", accent: "#94a3b8" };
     }
   } else if (kind === "heal_small") {
     run.hp = Math.min(run.maxHp, run.hp + 3);
     audio.playBuild();
-    dm.say("Прошёл пешком и сэкономил (+3 ХП).", "narrative", false);
+    res = { title: "Путь пешком", headline: "+3 ❤️", desc: "Сэкономил золото и немного перевёл дух по дороге.", accent: "#cbd5e1" };
   } else if (kind === "mirror_blessing") {
     run.bonusNextFocus = (run.bonusNextFocus || 0) + 2;
     run.gold += 20;
+    if (st) st.goldEarned += 20;
     audio.playBuild();
-    dm.say("Отражение подмигнуло: +2 Фокуса на следующий бой и +20 золота!", "hype", true);
+    res = { title: "Благословение отражения", headline: "+2 ✦ на следующий бой • +20 🪙", desc: "Отражение подмигнуло — в кармане зазвенели монеты.", accent: "#38bdf8" };
   }
 
   checkBuildAndRunAchievements();
   currentEvent = null;
-  proceedAfterRoom();
+  run.phase = "EVENT_RESULT";
+  run.pendingEventResult = res;
+  storage.saveRun(run);
+  renderBattleUI();
+  showEventResultModal(res);
 }
 
 function finishRun(isVictory) {
@@ -3233,6 +3473,33 @@ function finishRun(isVictory) {
   const bonusShards = isVictory ? Math.round(10 * sealMul) : 0;
   const totalStone = (run.earnedStone || 0) + bonusStone;
   const totalShards = (run.earnedShards || 0) + bonusShards;
+
+  // Сбор и отправка телеметрии завершённого забега (PostgreSQL + локальный бэкап)
+  const runSt = ensureRunStats(run);
+  const runLogRecord = {
+    runUid: run.runUid || `run_${Date.now()}`,
+    appVersion: APP_VERSION,
+    tgUser: getTelegramUserMeta(),
+    outcome: isVictory ? "victory" : "death",
+    classId: run.classId,
+    seals: Array.isArray(run.seals) ? [...run.seals] : [],
+    act: run.act || 1,
+    room: run.room || 1,
+    killedBy: isVictory ? null : (run.enemy ? (run.enemy.inPhase2 ? `${run.enemy.name} (Фаза II)` : run.enemy.name) : null),
+    kills: run.kills || 0,
+    goldEnd: run.gold || 0,
+    stoneEarned: totalStone,
+    shardsEarned: totalShards,
+    durationSec: run.startedAt ? Math.max(0, Math.round((Date.now() - run.startedAt) / 1000)) : 0,
+    buildingsStart: run.startBuildings || { ...meta.buildings },
+    altarStart: run.startAltar || { ...meta.altar },
+    finalDice: (run.dice || []).map((d) => ({ type: d.type, material: d.material })),
+    finalRelics: [...(run.relics || [])],
+    finalSpecials: [...(run.specials || [])],
+    stats: runSt || {}
+  };
+  saveLocalRunLog(runLogRecord);
+  sendRunLogToServer(runLogRecord);
 
   meta.stone = (meta.stone || 0) + totalStone;
   meta.shards = (meta.shards || 0) + totalShards;
@@ -3298,15 +3565,10 @@ function renderBattleUI() {
   ui.runActBadge.textContent = `Акт ${run.act} • ${run.room}/${ROOMS_PER_ACT}`;
 
   if (run.relics.length > 0) {
-    ui.runRelicsStrip.style.display = "flex";
-    ui.runRelicsStrip.innerHTML = run.relics
-      .map((rid) => {
-        const r = RELIC_BY_ID[rid];
-        return r ? `<button class="relic-dot" data-rid="${rid}" style="border-color:${r.color};color:${r.color}">◈</button>` : "";
-      })
-      .join("");
+    ui.runRelicsBtn.style.display = "inline-flex";
+    ui.runRelicsCount.textContent = String(run.relics.length);
   } else {
-    ui.runRelicsStrip.style.display = "none";
+    ui.runRelicsBtn.style.display = "none";
   }
 
   const mon = run.enemy;
@@ -3636,13 +3898,51 @@ ui.endTurnBtn.addEventListener("click", () => {
   endPlayerTurn();
 });
 
-ui.runRelicsStrip.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-rid]");
-  if (!btn) return;
-  const r = RELIC_BY_ID[btn.dataset.rid];
-  if (r) {
-    audio.haptic("light");
-    showToast(`${r.name}: ${r.desc}`, 3000);
+function openRelicsModal() {
+  if (!run || !Array.isArray(run.relics) || run.relics.length === 0) return;
+  ui.relicsModalTitle.textContent = `◈ Реликвии (${run.relics.length})`;
+  ui.relicsModalList.innerHTML = run.relics
+    .map((rid) => {
+      const r = RELIC_BY_ID[rid];
+      if (!r) return "";
+      return `
+        <div class="relic-row" style="border-color:${r.color}44;">
+          <div class="relic-gem" style="border-color:${r.color};color:${r.color};">◈</div>
+          <div class="relic-info">
+            <div class="relic-name" style="color:${r.color};">${r.name}</div>
+            <div class="relic-desc">${r.desc}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+  ui.relicsModal.classList.add("open");
+}
+
+ui.runRelicsBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  openRelicsModal();
+});
+ui.relicsClose.addEventListener("click", () => ui.relicsModal.classList.remove("open"));
+ui.relicsModal.addEventListener("click", (e) => {
+  if (e.target === ui.relicsModal) ui.relicsModal.classList.remove("open");
+});
+
+ui.copyLogsBtn.addEventListener("click", () => {
+  audio.unlock();
+  const logs = readLocalRunLogs();
+  if (logs.length === 0) {
+    showToast("Пока нет завершённых забегов в локальном журнале.");
+    return;
+  }
+  const text = JSON.stringify(logs, null, 2);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text)
+      .then(() => showToast(`Скопировано логов: ${logs.length}!`))
+      .catch(() => showToast("Не удалось скопировать в буфер обмена."));
+  } else {
+    showToast(`В журнале ${logs.length} записей (буфер недоступен).`);
   }
 });
 
