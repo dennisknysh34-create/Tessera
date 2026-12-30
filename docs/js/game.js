@@ -40,7 +40,7 @@ if (tg) {
   if (tg.setBackgroundColor) tg.setBackgroundColor("#09070c");
 }
 
-const APP_VERSION = "v6.16";
+const APP_VERSION = "v6.17";
 const KEY_RUN_LOGS = "tessera_v6_run_logs";
 const DEFAULT_BOTHOST_API = "https://bot-1797456198-6343-1aztec1.bothost.tech/api/run-log";
 
@@ -136,6 +136,7 @@ function createDefaultMeta() {
     achievements: [],
     sfxMuted: false,
     musicMuted: false,
+    resetAt: 0,
     buildings: {
       tavern: 0,
       forge: 0,
@@ -533,6 +534,19 @@ const ui = {
   relicsModalList: document.getElementById("relics-modal-list"),
   relicsClose: document.getElementById("relics-close"),
   copyLogsBtn: document.getElementById("copy-logs-btn"),
+  helpResetBtn: document.getElementById("help-reset-btn"),
+  titleScreen: document.getElementById("title-screen"),
+  titleProfileMeta: document.getElementById("title-profile-meta"),
+  titlePlayBtn: document.getElementById("title-play-btn"),
+  titleContinueBtn: document.getElementById("title-continue-btn"),
+  titleCodexBtn: document.getElementById("title-codex-btn"),
+  titleHelpBtn: document.getElementById("title-help-btn"),
+  titleResetBtn: document.getElementById("title-reset-btn"),
+  titleMusicBtn: document.getElementById("title-music-btn"),
+  titleMuteBtn: document.getElementById("title-mute-btn"),
+  resetModal: document.getElementById("reset-modal"),
+  resetCancelBtn: document.getElementById("reset-cancel-btn"),
+  resetConfirmBtn: document.getElementById("reset-confirm-btn"),
 
   achBtn: document.getElementById("ach-btn"),
   musicBtn: document.getElementById("music-btn"),
@@ -757,8 +771,98 @@ const HUB_MAX_SUMMARIES = {
   shrine: "Все бонусы активны: +15% круг, 2 базовых Фокуса, лимит 7, 1-й навык боссу бесплатно и +1 Фокус в 1-й ход."
 };
 
+function renderTitleScreen() {
+  renderTopAudioButtons();
+  const hasSavedRun = !!(run && run.hp > 0 && run.phase !== "OVER");
+  const totalBldgLvl = Object.values(meta.buildings || {}).reduce((acc, v) => acc + (v || 0), 0);
+  const isFresh = (meta.runsPlayed || 0) === 0 && totalBldgLvl === 0 && (meta.stone || 0) === 0 && (meta.shards || 0) === 0;
+
+  if (isFresh) {
+    ui.titleProfileMeta.textContent = "Новый профиль • Застава ждёт";
+  } else {
+    ui.titleProfileMeta.textContent = `Побед: ${meta.victories || 0} • Рекорд: Акт ${meta.bestAct || 1} • 🏆 ${(meta.achievements || []).length}/${ACHIEVEMENTS.length}`;
+  }
+
+  if (hasSavedRun) {
+    ui.titleContinueBtn.style.display = "block";
+    ui.titleContinueBtn.textContent = `⚔ Продолжить забег (Акт ${run.act} • ${run.room}/${ROOMS_PER_ACT})`;
+    ui.titlePlayBtn.textContent = "🏰 В ЗАСТАВУ";
+  } else {
+    ui.titleContinueBtn.style.display = "none";
+    ui.titlePlayBtn.textContent = "▶ ИГРАТЬ";
+  }
+}
+
+function enterTitleScreen() {
+  screenMode = "title";
+  dm.clear();
+  ui.choiceModal.classList.remove("open");
+  ui.codexModal.classList.remove("open");
+  ui.relicsModal.classList.remove("open");
+  ui.helpModal.classList.remove("open");
+  ui.resetModal.classList.remove("open");
+  arena.setVisible(false);
+  stage2d.setHubMode(meta.buildings, getHubUpgradeFlags());
+
+  ui.arenaRoot.classList.remove("hub-mode");
+  ui.arenaRoot.classList.add("tavern-mode");
+  ui.tavernTopBar.style.display = "none";
+  ui.tavernPanel.style.display = "none";
+  ui.forgeTopBar.style.display = "none";
+  ui.forgePanel.style.display = "none";
+  ui.guildTopBar.style.display = "none";
+  ui.guildPanel.style.display = "none";
+  ui.towerTopBar.style.display = "none";
+  ui.towerPanel.style.display = "none";
+  ui.shrineTopBar.style.display = "none";
+  ui.shrinePanel.style.display = "none";
+  ui.hubHudRow.style.display = "none";
+  ui.runHudRow.style.display = "none";
+  ui.enemyOverlay.style.display = "none";
+  ui.runRelicsBtn.style.display = "none";
+  ui.swipeHint.style.display = "none";
+  ui.hubPanel.style.display = "none";
+  ui.battlePanel.style.display = "none";
+
+  ui.titleScreen.classList.add("open");
+  requestAnimationFrame(() => stage2d.resize());
+  renderTitleScreen();
+}
+
+function openResetModal() {
+  audio.unlock();
+  audio.haptic("medium");
+  ui.helpModal.classList.remove("open");
+  ui.resetModal.classList.add("open");
+}
+
+function performFullReset() {
+  audio.unlock();
+  audio.haptic("heavy");
+  const keepSfxMuted = !!meta.sfxMuted;
+  const keepMusicMuted = !!meta.musicMuted;
+
+  meta = {
+    ...createDefaultMeta(),
+    sfxMuted: keepSfxMuted,
+    musicMuted: keepMusicMuted,
+    resetAt: Date.now()
+  };
+  run = null;
+  currentEvent = null;
+  selectedHandIdx = -1;
+  hubTab = "build";
+
+  storage.clearRun();
+  storage.saveMeta(meta);
+
+  enterTitleScreen();
+  showToast("Весь прогресс сброшен. Можно начинать с нуля!", 3200);
+}
+
 function enterHub(reason = "boot") {
   screenMode = "hub";
+  ui.titleScreen.classList.remove("open");
   dm.clear();
   ui.choiceModal.classList.remove("open");
   arena.setVisible(false);
@@ -799,8 +903,12 @@ function enterHub(reason = "boot") {
 }
 
 function renderTopAudioButtons() {
-  ui.musicBtn.textContent = audio.musicMuted ? "🎵✕" : "🎵";
-  ui.muteBtn.textContent = audio.sfxMuted ? "🔇" : "🔊";
+  const mTxt = audio.musicMuted ? "🎵✕" : "🎵";
+  const sTxt = audio.sfxMuted ? "🔇" : "🔊";
+  ui.musicBtn.textContent = mTxt;
+  ui.muteBtn.textContent = sTxt;
+  if (ui.titleMusicBtn) ui.titleMusicBtn.textContent = mTxt;
+  if (ui.titleMuteBtn) ui.titleMuteBtn.textContent = sTxt;
 }
 
 function renderHub() {
@@ -1789,6 +1897,7 @@ function resumeSavedRun() {
 
 function enterRunScreen() {
   screenMode = "run";
+  ui.titleScreen.classList.remove("open");
   ui.arenaRoot.classList.remove("hub-mode", "tavern-mode");
   ui.tavernTopBar.style.display = "none";
   ui.tavernPanel.style.display = "none";
@@ -3984,14 +4093,63 @@ ui.helpModal.addEventListener("click", (e) => {
   if (e.target === ui.helpModal) ui.helpModal.classList.remove("open");
 });
 
-// --- СТАРТ В ЗАСТАВЕ ---
-enterHub("boot");
+// --- ОБРАБОТЧИКИ СТАРТОВОГО ЛОББИ И СБРОСА ПРОГРЕССА ---
+ui.titlePlayBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  enterHub("boot");
+});
+ui.titleContinueBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  resumeSavedRun();
+});
+ui.titleCodexBtn.addEventListener("click", openCodexModal);
+ui.titleHelpBtn.addEventListener("click", () => {
+  audio.unlock();
+  audio.haptic("light");
+  ui.helpModal.classList.add("open");
+});
+ui.titleResetBtn.addEventListener("click", openResetModal);
+ui.helpResetBtn.addEventListener("click", openResetModal);
+ui.titleMusicBtn.addEventListener("click", () => ui.musicBtn.click());
+ui.titleMuteBtn.addEventListener("click", () => ui.muteBtn.click());
+
+ui.resetCancelBtn.addEventListener("click", () => {
+  audio.haptic("light");
+  ui.resetModal.classList.remove("open");
+});
+ui.resetModal.addEventListener("click", (e) => {
+  if (e.target === ui.resetModal) ui.resetModal.classList.remove("open");
+});
+ui.resetConfirmBtn.addEventListener("click", performFullReset);
+
+// --- СТАРТ В ЛОББИ-МЕНЮ ---
+enterTitleScreen();
 
 storage.loadMetaCloud().then((cloud) => {
-  if (cloud && (cloud.runsPlayed || 0) > (meta.runsPlayed || 0)) {
+  if (!cloud || typeof cloud !== "object") return;
+  const cloudResetAt = cloud.resetAt || 0;
+  const localResetAt = meta.resetAt || 0;
+  const cloudSavedAt = cloud.savedAt || 0;
+  const localSavedAt = meta.savedAt || 0;
+
+  let shouldAdopt = false;
+  if (cloudResetAt > localSavedAt && cloudResetAt > localResetAt) {
+    // На другом устройстве был выполнен более свежий сброс
+    shouldAdopt = true;
+    run = null;
+  } else if (cloudSavedAt >= localResetAt && (cloud.runsPlayed || 0) > (meta.runsPlayed || 0)) {
+    shouldAdopt = true;
+  }
+
+  if (shouldAdopt) {
     meta = normalizeMeta(cloud);
     storage.saveMeta(meta);
-    if (screenMode === "hub") {
+    if (screenMode === "title") {
+      stage2d.setHubMode(meta.buildings, getHubUpgradeFlags());
+      renderTitleScreen();
+    } else if (screenMode === "hub") {
       stage2d.setHubMode(meta.buildings, getHubUpgradeFlags());
       renderHub();
     }
